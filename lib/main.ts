@@ -72,6 +72,8 @@ const allTypesSchema = {
     start: { type: "string", title: "Start date (Pikaday)", "x-jsf-presentation": { inputType: "date", picker: "pikaday" } },
     meeting: { type: "string", title: "Meeting", "x-jsf-presentation": { inputType: "datetime-local" } },
     alarm: { type: "string", title: "Alarm", "x-jsf-presentation": { inputType: "time" } },
+    priority: { type: "string", title: "Priority (enum)", enum: ["low", "medium", "high"] },
+    weekdays: { type: "array", title: "Weekdays (items.enum)", items: { type: "string", enum: ["mon", "tue", "wed", "thu", "fri"] } },
     plan: {
       type: "string", title: "Plan",
       oneOf: [{ const: "free", title: "Free" }, { const: "pro", title: "Pro" }, { const: "team", title: "Team" }],
@@ -82,7 +84,7 @@ const allTypesSchema = {
       oneOf: [{ const: 1, title: "Small" }, { const: 2, title: "Medium" }, { const: 3, title: "Large" }],
       "x-jsf-presentation": { inputType: "radio" },
     },
-    terms: { type: "boolean", title: "I accept the terms", "x-jsf-presentation": { inputType: "checkbox" } },
+    terms: { type: "boolean", const: true, title: "I accept the terms", "x-jsf-presentation": { inputType: "checkbox" } },
     newsletter: { type: "boolean", title: "Newsletter", "x-jsf-presentation": { inputType: "checkbox", variant: "switch" } },
     tags: {
       type: "array", title: "Tags",
@@ -95,9 +97,16 @@ const allTypesSchema = {
         type: "object",
         properties: {
           who: { type: "string", title: "Who" },
+          channel: { type: "string", title: "Channel", oneOf: [{ const: "phone", title: "Phone" }, { const: "mail", title: "Email" }] },
           mail: { type: "string", format: "email", title: "Email" },
         },
         required: ["who"],
+        // Each contact shows its email field only when its own channel is "mail".
+        allOf: [{
+          if: { properties: { channel: { const: "mail" } }, required: ["channel"] },
+          then: { required: ["mail"] },
+          else: { properties: { mail: false } },
+        }],
       },
       "x-jsf-presentation": { addFieldText: "+ Add contact" },
     },
@@ -146,8 +155,13 @@ const Demo = (title: string, schema: object, initialValues: Record<string, unkno
   );
 };
 
+const dark = van.state(matchMedia("(prefers-color-scheme: dark)").matches);
+van.derive(() => { document.documentElement.dataset.theme = dark.val ? "dark" : "light"; });
+
 van.add(
   document.body,
+  button({ id: "theme-toggle", type: "button", onclick: () => { dark.val = !dark.val; } },
+    () => (dark.val ? "☀ Light" : "☾ Dark")),
   h1("json-schema-form + VanJS"),
   p("Every field type vanjs-jsf renders, with the values and validity it reports."),
   Demo("Conditional fields", petSchema, { pet_name: "Simon" }),

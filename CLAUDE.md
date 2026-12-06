@@ -29,7 +29,8 @@ npm run test:pack # Pack the tarball and import it with plain Node ESM (scripts/
 ## Build Details
 
 - **TypeScript** (build): `tsc` compiles `lib/` → `dist/` as per-module ESM with `.d.ts`. This *is* the published runtime. `dist/index.js` re-exports `jsform` from `./VanJsfForm`; heavy field deps (CodeMirror/ESLint/Pikaday) stay behind dynamic `import()` so the consumer's bundler code-splits them. Strict mode, ESNext target/module.
-- **Node-compatible ESM**: `module`/`moduleResolution` are `NodeNext`, so every relative import carries `.js` (TS enforces it). json-schema-form declares no `exports` (Node loads its CJS build, bundlers its ESM): `VanJsfForm.ts` reads `createHeadlessForm` through `interop()`. `npm run test:pack` (also in CI) guards both — v0.6.0 shipped extensionless imports and failed in Node.
+- **Node-compatible ESM**: `module`/`moduleResolution` are `NodeNext`, so every relative import carries `.js` (TS enforces it). `npm run test:pack` (also in CI) packs the tarball and imports it with plain Node — v0.6.0 shipped extensionless imports and failed in Node.
+- **json-schema-form 1.x** (TypeScript rewrite, ESM only, no yup/lodash). It replaces nested field objects on every validation (top-level ones are kept): `VanJsfForm.rebind()` re-points nested `VanJsfField.def`s. It rejects values under a `false` schema, so `refresh()` validates `getValues()` (hidden fields stripped) and repeats until the hidden set settles. It does not expose per-item visibility in group-arrays: `itemForms` runs one headless form over the item schema per group-array.
 - **No bundler**: the package ships unbundled per-module ESM — consumers bundle it themselves. `lib/main.ts` is the demo (served by vite in dev) and is excluded from the package via tsconfig.
 - **publish.sh**: removes dist/, runs `npm run build`, then `npm publish --access public`.
 - **npm package**: https://www.npmjs.com/package/vanjs-jsf
@@ -45,7 +46,6 @@ lib/VanJsfField.ts    → VanJsfField: one field's state (visible, error, touche
 lib/widgets/          → Built-in widgets: basic (text-like, number, range, textarea, hidden), choice (select,
                         radio, checkbox, multiselect), date, code, file, array (scalar list, group-array), index (registry + fieldset)
 lib/types.ts          → JsfField, Widget, WidgetContext, JsfFormHandle
-lib/schema.ts         → normalizeSchema: rewrites schema shapes json-schema-form 0.12 cannot handle
 lib/values.ts         → getIn/setIn/clone over the nested values
 lib/theme.ts          → JsfTheme, JsfLayout, JsfTexts
 lib/main.ts           → Demo with every field type (not part of the published package)
@@ -54,15 +54,15 @@ tests/                → vitest + happy-dom
 
 ### Data Flow
 
-1. `jsform()` normalizes the schema and calls `createHeadlessForm()` (with `strictInputType: false` unless the config sets it). An `isError` result throws.
+1. `jsform()` calls `createHeadlessForm()` (with `strictInputType: false` unless the config sets it); anything it throws is rethrown as a vanjs-jsf error.
 2. `VanJsfForm.buildFields()` maps headless fields to a `VanJsfField` tree (fieldset → `children`; group-array items → `items`, rebuilt by the widget). The headless field objects are never mutated.
 3. Values live nested in `VanJsfForm.values`, addressed by each field's `path` (`["address", "street"]`, `["people", "0", "n"]`).
-4. A widget calls `ctx.setValue()` → `setIn` → `refresh()`: `handleValidation` on a **copy** of the values (it nulls hidden fields in place), then each field's `visible`/`error`, `isValid`, and `config.formValues = getValues()` (visible fields only, reassigned so a Proxy sees it).
+4. A widget calls `ctx.setValue()` → `setIn` → `refresh()`: `handleValidation(getValues())` (hidden fields stripped), `rebind()`, per-item visibility, repeated until the hidden set settles; then each field's `visible`/`error`, `isValid`, and `config.formValues = getValues()` (visible fields only, reassigned so a Proxy sees it).
 5. Errors are shown once a field is touched, or on all fields after a submit / `jsf.validate()`.
 
 ### Widgets
 
-A widget is `(ctx: WidgetContext) => ChildDom` rendering the inside of the field container (the container and its visibility class belong to `VanJsfField`). The key is `x-jsf-presentation.widget`, else `inputType`, with arrays mapped to `multiselect` (has options), `array` or `group-array`. User `widgets` override `builtinWidgets`. To add a type: write a widget in `lib/widgets/` and register it in `lib/widgets/index.ts`.
+A widget is `(ctx: WidgetContext) => ChildDom` rendering the inside of the field container (the container and its visibility class belong to `VanJsfField`). The key is `x-jsf-presentation.widget`, else `inputType`, with arrays mapped to `multiselect` (has options, incl. `items.enum`), `array` or `group-array`, and a `text` with options (string `enum`) to `select`. User `widgets` override `builtinWidgets`. To add a type: write a widget in `lib/widgets/` and register it in `lib/widgets/index.ts`.
 
 ### JSON Schema Extensions
 
@@ -73,4 +73,4 @@ Fields use `x-jsf-presentation` for UI hints (`inputType`, `widget`, `placeholde
 - All UI reactivity through VanJS `van.state()` and `van.derive()` — no other state management
 - `refresh()` reads no reactive state: it runs inside the group-array binding
 - List widgets re-render rows only on add/remove (a `version` state), never while typing
-- vitest inlines json-schema-form (`test.server.deps.inline`) so the suite runs on its ESM build, the one bundlers use; the Node/CJS path is covered by `test:pack`
+- `jsf-defaults.css` is built on CSS variables on `.jsf-form` (class added to every form), light by default, dark via `prefers-color-scheme`, `.dark` or `[data-theme=dark]`

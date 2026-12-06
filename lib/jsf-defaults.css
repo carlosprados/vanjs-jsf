@@ -1,20 +1,114 @@
+/*
+ * vanjs-jsf default styles. Light by default, dark when the system asks for it; force either
+ * with class="dark" / class="light" or data-theme="dark" / "light" on the form or any ancestor.
+ * Every colour is a variable: override them on .jsf-form to retheme without touching the rules.
+ */
+
+.jsf-form {
+  --jsf-fg: #1f2328;
+  --jsf-muted: #656d76;
+  --jsf-bg: #ffffff;
+  --jsf-surface: #f6f8fa;
+  --jsf-border: #d0d7de;
+  --jsf-hover: #eaeef2;
+  --jsf-accent: #0969da;
+  --jsf-accent-bg: #ddf4ff;
+  --jsf-error: #cf222e;
+  --jsf-switch-off: #afb8c1;
+  --jsf-radius: 6px;
+  color-scheme: light;
+}
+
+.jsf-form.dark,
+.dark .jsf-form,
+.jsf-form[data-theme="dark"],
+[data-theme="dark"] .jsf-form {
+  --jsf-fg: #e6edf3;
+  --jsf-muted: #8d96a0;
+  --jsf-bg: #0d1117;
+  --jsf-surface: #161b22;
+  --jsf-border: #30363d;
+  --jsf-hover: #21262d;
+  --jsf-accent: #4493f8;
+  --jsf-accent-bg: #102a4c;
+  --jsf-error: #f85149;
+  --jsf-switch-off: #484f58;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  .jsf-form:not(.light):not([data-theme="light"]) {
+    --jsf-fg: #e6edf3;
+    --jsf-muted: #8d96a0;
+    --jsf-bg: #0d1117;
+    --jsf-surface: #161b22;
+    --jsf-border: #30363d;
+    --jsf-hover: #21262d;
+    --jsf-accent: #4493f8;
+    --jsf-accent-bg: #102a4c;
+    --jsf-error: #f85149;
+    --jsf-switch-off: #484f58;
+    color-scheme: dark;
+  }
+  .light .jsf-form:not(.dark):not([data-theme="dark"]),
+  [data-theme="light"] .jsf-form:not(.dark):not([data-theme="dark"]) {
+    --jsf-fg: #1f2328;
+    --jsf-muted: #656d76;
+    --jsf-bg: #ffffff;
+    --jsf-surface: #f6f8fa;
+    --jsf-border: #d0d7de;
+    --jsf-hover: #eaeef2;
+    --jsf-accent: #0969da;
+    --jsf-accent-bg: #ddf4ff;
+    --jsf-error: #cf222e;
+    --jsf-switch-off: #afb8c1;
+    color-scheme: light;
+  }
+}
+
 .jsf-hidden { display: none; }
 
+/* Buttons the library renders (add, remove, clear) */
+.jsf-array-add,
+.jsf-array-remove,
+.jsf-file-clear {
+  cursor: pointer;
+  color: var(--jsf-fg);
+  background: transparent;
+  border: 1px solid var(--jsf-border);
+  border-radius: var(--jsf-radius);
+}
+.jsf-array-add:hover:not(:disabled),
+.jsf-array-remove:hover:not(:disabled),
+.jsf-file-clear:hover {
+  background: var(--jsf-hover);
+}
+.jsf-array-add:disabled,
+.jsf-array-remove:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* File upload */
 .jsf-dropzone {
-  border: 2px dashed #ccc;
+  border: 2px dashed var(--jsf-border);
   border-radius: 8px;
   padding: 24px;
   text-align: center;
   cursor: pointer;
-  transition: border-color 0.2s;
+  transition: border-color 0.2s, background 0.2s;
+}
+.jsf-dropzone:focus-visible {
+  outline: 2px solid var(--jsf-accent);
+  outline-offset: 2px;
 }
 .jsf-dropzone-active {
-  border-color: #4a90d9;
-  background: #f0f7ff;
+  border-color: var(--jsf-accent);
+  background: var(--jsf-accent-bg);
 }
 .jsf-dropzone-text {
   margin: 0;
-  color: #666;
+  color: var(--jsf-muted);
 }
 .jsf-file-info {
   margin-top: 8px;
@@ -22,26 +116,19 @@
   align-items: center;
   gap: 8px;
 }
-.jsf-file-size {
-  color: #888;
+.jsf-file-size,
+.jsf-file-reading {
+  color: var(--jsf-muted);
 }
 .jsf-file-clear {
-  cursor: pointer;
-  background: none;
-  border: 1px solid #ccc;
-  border-radius: 4px;
   padding: 2px 8px;
   font-size: 0.85em;
 }
-.jsf-file-clear:hover {
-  background: #f0f0f0;
-}
 .jsf-file-reading {
   margin-top: 8px;
-  color: #666;
 }
 
-/* Array field (repeatable list of scalar items) */
+/* Array of scalars */
 .jsf-array-items {
   display: flex;
   flex-direction: column;
@@ -53,35 +140,18 @@
   gap: 6px;
 }
 .jsf-array-remove {
-  cursor: pointer;
-  background: none;
-  border: 1px solid #ccc;
-  border-radius: 4px;
   padding: 2px 8px;
-}
-.jsf-array-remove:hover:not(:disabled) {
-  background: #f0f0f0;
-}
-.jsf-array-remove:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 .jsf-array-add {
   margin-top: 6px;
-  cursor: pointer;
-  background: none;
-  border: 1px solid #ccc;
-  border-radius: 4px;
   padding: 4px 10px;
-}
-.jsf-array-add:hover {
-  background: #f0f0f0;
 }
 
 /* Array of objects (group-array): one fieldset per item */
 .jsf-array-group-item {
-  border: 1px solid #ddd;
-  border-radius: 6px;
+  border: 1px solid var(--jsf-border);
+  border-radius: var(--jsf-radius);
+  background: var(--jsf-surface);
   padding: 8px 12px;
   display: flex;
   flex-direction: column;
@@ -104,7 +174,12 @@
   gap: 4px;
 }
 .jsf-option-description {
-  color: #888;
+  color: var(--jsf-muted);
+}
+.jsf-form input[type="checkbox"]:not(.jsf-switch),
+.jsf-form input[type="radio"],
+.jsf-form input[type="range"] {
+  accent-color: var(--jsf-accent);
 }
 
 /* Switch: a checkbox with x-jsf-presentation.variant = "switch" */
@@ -113,7 +188,7 @@
   width: 2.2em;
   height: 1.2em;
   border-radius: 1em;
-  background: #ccc;
+  background: var(--jsf-switch-off);
   position: relative;
   cursor: pointer;
   transition: background 0.2s;
@@ -131,10 +206,14 @@
   transition: transform 0.2s;
 }
 .jsf-switch:checked {
-  background: #4a90d9;
+  background: var(--jsf-accent);
 }
 .jsf-switch:checked::before {
   transform: translateX(1em);
+}
+.jsf-switch:focus-visible {
+  outline: 2px solid var(--jsf-accent);
+  outline-offset: 2px;
 }
 .jsf-switch:disabled {
   opacity: 0.5;
@@ -154,6 +233,7 @@
 
 /* Field with an input type no widget renders */
 .jsf-unsupported {
-  border: 1px dashed gray;
+  border: 1px dashed var(--jsf-muted);
+  color: var(--jsf-muted);
   padding: 8px;
 }
