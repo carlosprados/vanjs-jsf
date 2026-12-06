@@ -3,11 +3,14 @@ import { createHeadlessForm } from "@remoteoss/json-schema-form";
 import type { CreateHeadlessFormOptions, FormResult } from "@remoteoss/json-schema-form";
 
 import { VanJsfField, FieldHost } from "./VanJsfField.js";
-import type { JsfField, JsfFormElement, JsfFormHandle, JsfWidgets, Widget } from "./types.js";
+import type {
+  JsfField, JsfFormElement, JsfFormHandle, JsfOptionSources, JsfValidators, JsfWidgets, OptionSource, Widget,
+} from "./types.js";
 import { JsfTheme, JsfLayout, JsfTexts, defaultTexts } from "./theme.js";
 import { builtinWidgets } from "./widgets/index.js";
 import { arrayBounds, blankGroupItem, blankItem, itemTypeOf } from "./widgets/array.js";
-import { clone, getIn, setIn } from "./values.js";
+import { clone, deepEqual, getIn, setIn } from "./values.js";
+import { lookupByPath } from "./util.js";
 
 type HeadlessSchema = Parameters<typeof createHeadlessForm>[0];
 type HeadlessValues = Parameters<FormResult["handleValidation"]>[0];
@@ -30,6 +33,9 @@ const { form } = van.tags;
 
 const FILE_META = ["fileName", "fileSize", "fileType"];
 
+/** Validations per change at most while the set of hidden fields keeps changing. */
+const MAX_PASSES = 4;
+
 let formSeq = 0;
 
 /** The config object shared with the caller: `formValues` is reassigned on every change. */
@@ -44,6 +50,12 @@ export interface JsformAttributes {
   config?: JsfConfig;
   /** Set to the form's validity after every change, and once when the form is built. */
   isValid?: State<boolean>;
+  /** Set to whether the values differ from the initial ones (see `jsf.markPristine()`). */
+  isDirty?: State<boolean>;
+  /** Extra checks, keyed by dotted path, path with `*` for list indexes, or field name. */
+  validators?: JsfValidators;
+  /** Option loaders, keyed by `x-jsf-presentation.optionsSource`, or like `validators`. */
+  optionSources?: JsfOptionSources;
   theme?: JsfTheme;
   layout?: JsfLayout;
   /** Extra or replacement widgets, keyed by input type or by `x-jsf-presentation.widget`. */
@@ -58,6 +70,9 @@ export interface JsformAttributes {
 
 interface FormOptions {
   isValid?: State<boolean>;
+  isDirty?: State<boolean>;
+  validators: JsfValidators;
+  optionSources: JsfOptionSources;
   theme: JsfTheme;
   layout: JsfLayout;
   widgets: JsfWidgets;
@@ -74,7 +89,13 @@ export class VanJsfForm implements FieldHost {
   private readonly layout: JsfLayout;
   private readonly widgets: JsfWidgets;
   private readonly isValid?: State<boolean>;
+  private readonly isDirtyState?: State<boolean>;
+  private readonly validators: JsfValidators;
+  private readonly optionSources: JsfOptionSources;
+  private readonly missingSources = new Set<string>();
   private readonly initialValues: Record<string, unknown>;
+  /** Baseline of isDirty: the visible values after the last load or markPristine(). */
+  private pristine: Record<string, unknown> | undefined;
   /** All values, hidden fields included: json-schema-form evaluates conditions on them. */
   private values: Record<string, unknown> = {};
   fields: VanJsfField[] = [];
@@ -91,6 +112,9 @@ export class VanJsfForm implements FieldHost {
     this.widgets = opts.widgets;
     this.idPrefix = opts.idPrefix;
     this.isValid = opts.isValid;
+    this.isDirtyState = opts.isDirty;
+    this.validators = opts.validators;
+    this.optionSources = opts.optionSources;
     this.initialValues = clone(config.initialValues ?? {});
     this.headlessForm = headlessForm(schema, {
       // Infer the input type from the schema (boolean → checkbox, format email → email...)
@@ -110,7 +134,19 @@ export class VanJsfForm implements FieldHost {
   // --- FieldHost -----------------------------------------------------------
 
   layoutClass(field: VanJsfField): string {
-    return this.layout[field.path.join(".")] || this.layout[field.name] || "";
+    return lookupByPath(this.layout, field.path) || "";
+  }
+
+  optionSource(field: VanJsfField): OptionSource | undefined {
+    const named = field.def.optionsSource;
+    if (typeof named !== "string") return lookupByPath(this.optionSources, field.path);
+    if (Object.hasOwn(this.optionSources, named)) return this.optionSources[named];
+    if (!this.missingSources.has(named)) {
+      this.missingSources.add(named);
+      // eslint-disable-next-line no-console -- a schema naming a source the page lacks is a config bug
+      console.warn(`vanjs-jsf: field "${field.path.join(".")}" asks for the option source "${named}", which the form was not given`);
+    }
+    return undefined;
   }
 
   widget(key: string): Widget | undefined {
@@ -152,25 +188,62 @@ export class VanJsfForm implements FieldHost {
     // of hidden fields stops changing.
     let formErrors: unknown;
     let hidden = this.hiddenSignature();
-    for (let pass = 0; pass < 4; pass++) {
+    let previous = hidden;
+    let settled = false;
+    for (let pass = 0; pass < MAX_PASSES && !settled; pass++) {
       ({ formErrors } = this.headlessForm.handleValidation(this.getValues() as HeadlessValues));
       this.rebind();
       this.updateItemVisibility();
       const now = this.hiddenSignature();
-      if (now === hidden) break;
+      settled = now === hidden;
+      previous = hidden;
       hidden = now;
     }
+    if (!settled) warnUnsettled(previous, hidden);
+    const values = this.getValues();
     let valid = !formErrors;
+    const failing: string[][] = [];
+    const collapsible: VanJsfField[] = [];
     this.visit((field, shown) => {
       field.visible.val = field.selfVisible;
       const err = getIn(formErrors, field.path);
-      field.validationError = typeof err === "string" ? err : "";
-      if (shown && field.widgetError) valid = false;
+      field.validationError = typeof err === "string" ? err : shown ? this.customError(field, values) : "";
+      if (shown && (field.validationError || field.widgetError)) {
+        valid = false;
+        failing.push(field.path);
+      }
       field.showError(this.submitted);
+      if (shown) {
+        field.syncOptions();
+        if (field.def.collapsible) collapsible.push(field);
+      }
     });
+    // A submit must not leave an error out of sight inside a closed fieldset.
+    if (this.submitted) {
+      for (const f of collapsible) {
+        if (failing.some((p) => f.path.every((k, i) => p[i] === k))) f.expanded.val = true;
+      }
+    }
     if (this.isValid) this.isValid.val = valid;
-    this.config.formValues = this.getValues();
+    if (this.isDirtyState && this.pristine) this.isDirtyState.val = !deepEqual(values, this.pristine);
+    this.config.formValues = values;
     return valid;
+  }
+
+  private customError(field: VanJsfField, values: Record<string, unknown>): string {
+    const validator = lookupByPath(this.validators, field.path);
+    if (!validator) return "";
+    const message = validator(getIn(values, field.path), { path: field.path, values });
+    return typeof message === "string" ? message : "";
+  }
+
+  isDirty(): boolean {
+    return !deepEqual(this.getValues(), this.pristine ?? {});
+  }
+
+  markPristine(): void {
+    this.pristine = this.getValues();
+    if (this.isDirtyState) this.isDirtyState.val = false;
   }
 
   // --- values --------------------------------------------------------------
@@ -258,6 +331,7 @@ export class VanJsfForm implements FieldHost {
     this.fields = this.buildFields(this.headlessForm.fields as unknown as JsfField[], []);
     this.initValues(this.fields, initial);
     this.refresh();
+    this.markPristine();
   }
 
   private initValues(fields: VanJsfField[], initial: Record<string, unknown>): void {
@@ -325,8 +399,23 @@ export class VanJsfForm implements FieldHost {
       setValues: (values) => this.reload(values),
       reset: () => this.reload(this.initialValues),
       validate: () => this.submit(),
+      isDirty: () => this.isDirty(),
+      markPristine: () => this.markPristine(),
+      reloadOptions: () => this.visit((field, shown) => { if (shown) field.syncOptions(true); }),
     };
   }
+}
+
+/** Hidden-set signatures of the last two validations, reported as the fields still flipping. */
+function warnUnsettled(previous: string, current: string): void {
+  const a = new Set(previous.split("|").filter(Boolean));
+  const b = new Set(current.split("|").filter(Boolean));
+  const flipping = [...a, ...b].filter((p) => a.has(p) !== b.has(p));
+  // eslint-disable-next-line no-console -- the form keeps working on a guess: say so
+  console.warn(
+    `vanjs-jsf: field visibility did not settle after ${MAX_PASSES} validations; ` +
+    `conditions probably depend on each other in a cycle. Still changing: ${flipping.join(", ")}`,
+  );
 }
 
 /** Adds `jsf-form` (the hook of jsf-defaults.css) to whatever class the caller passed. */
@@ -338,8 +427,10 @@ function withFormClass(cls: unknown): string | (() => string) {
 }
 
 export function jsform(attributes: JsformAttributes, ...children: ChildDom[]): JsfFormElement {
-  const { schema, config, isValid, theme, layout, widgets, texts, idPrefix, onsubmit, onchange, ...formAttrs } =
-    attributes;
+  const {
+    schema, config, isValid, isDirty, validators, optionSources, theme, layout, widgets, texts, idPrefix,
+    onsubmit, onchange, ...formAttrs
+  } = attributes;
   if (!schema) {
     throw new Error("JSON Schema is required");
   }
@@ -347,6 +438,9 @@ export function jsform(attributes: JsformAttributes, ...children: ChildDom[]): J
   cfg.initialValues ??= {};
   const vanJsfForm = new VanJsfForm(schema, cfg, {
     isValid,
+    isDirty,
+    validators: validators ?? {},
+    optionSources: optionSources ?? {},
     theme: theme ?? {},
     layout: layout ?? {},
     widgets: widgets ?? {},

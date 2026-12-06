@@ -67,12 +67,50 @@ export interface WidgetContext {
   renderChildren(): Element[];
   /** group-array: rebuilds the sub-fields of every item from the current value and renders them. */
   renderItems(): Element[][];
+  /** Options of a choice field: the schema's, or those its option source loaded. */
+  options: State<Option[]>;
+  /** "loading" while an option source runs, "error" if it failed. */
+  optionsStatus: State<OptionsStatus>;
+  /** Collapsible fieldset: whether it is open. Opened on submit when a field inside has an error. */
+  expanded: State<boolean>;
 }
 
 /** Renders the content of a field container: label, control, description, error. */
 export type Widget = (ctx: WidgetContext) => ChildDom;
 
 export type JsfWidgets = Record<string, Widget>;
+
+export type OptionsStatus = "ready" | "loading" | "error";
+
+export interface OptionSourceContext {
+  field: JsfField;
+  path: string[];
+  /** Values of the visible fields when the load starts. */
+  values: Record<string, unknown>;
+  /** Current values of the fields listed in `x-jsf-presentation.optionsDependsOn`. */
+  deps: Record<string, unknown>;
+  /** Aborted when a newer load of the same field starts. */
+  signal: AbortSignal;
+}
+
+/**
+ * Loads the options of a choice field, e.g. from an API. It must return the full list: a stored
+ * value that is not in it is dropped.
+ */
+export type OptionSource = (ctx: OptionSourceContext) => Option[] | Promise<Option[]>;
+
+export type JsfOptionSources = Record<string, OptionSource>;
+
+export interface ValidatorContext {
+  path: string[];
+  /** Values of the visible fields. */
+  values: Record<string, unknown>;
+}
+
+/** Extra synchronous check of a field: returns the error message, or nothing when the value is fine. */
+export type Validator = (value: unknown, ctx: ValidatorContext) => string | null | undefined | void;
+
+export type JsfValidators = Record<string, Validator>;
 
 export interface JsfFormHandle {
   /** Values of the visible fields, nested as the schema is. */
@@ -83,6 +121,12 @@ export interface JsfFormHandle {
   reset(): void;
   /** Validates, shows every error and returns whether the form is valid. */
   validate(): boolean;
+  /** Whether the values differ from the initial ones (or from the last `markPristine()`). */
+  isDirty(): boolean;
+  /** Takes the current values as the new baseline of `isDirty()`, e.g. after saving them. */
+  markPristine(): void;
+  /** Runs every option source again, e.g. after the data behind them changed. */
+  reloadOptions(): void;
 }
 
 export type JsfFormElement = HTMLFormElement & { jsf: JsfFormHandle };

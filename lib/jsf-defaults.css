@@ -1,57 +1,38 @@
 /*
- * vanjs-jsf default styles. Light by default, dark when the system asks for it; force either
- * with class="dark" / class="light" or data-theme="dark" / "light" on the form or any ancestor.
+ * vanjs-jsf default styles. They follow the system theme; force one with class="dark" /
+ * class="light" or data-theme="dark" / "light" on the form or on any ancestor (the form's own
+ * setting wins). The page's own `color-scheme` is not inherited: the form declares its own.
  * Every colour is a variable: override them on .jsf-form to retheme without touching the rules.
  */
 
 .jsf-form {
-  --jsf-fg: #1f2328;
-  --jsf-muted: #656d76;
-  --jsf-bg: #ffffff;
-  --jsf-surface: #f6f8fa;
-  --jsf-border: #d0d7de;
-  --jsf-hover: #eaeef2;
-  --jsf-accent: #0969da;
-  --jsf-accent-bg: #ddf4ff;
-  --jsf-error: #cf222e;
-  --jsf-switch-off: #afb8c1;
+  color-scheme: light dark;
+  --jsf-fg: light-dark(#1f2328, #e6edf3);
+  --jsf-muted: light-dark(#656d76, #8d96a0);
+  --jsf-bg: light-dark(#ffffff, #0d1117);
+  --jsf-surface: light-dark(#f6f8fa, #161b22);
+  --jsf-border: light-dark(#d0d7de, #30363d);
+  --jsf-hover: light-dark(#eaeef2, #21262d);
+  --jsf-accent: light-dark(#0969da, #4493f8);
+  --jsf-accent-bg: light-dark(#ddf4ff, #102a4c);
+  --jsf-error: light-dark(#cf222e, #f85149);
+  --jsf-switch-off: light-dark(#afb8c1, #484f58);
   --jsf-radius: 6px;
-  color-scheme: light;
 }
 
-.jsf-form.dark,
+/* Ancestors first, the form's own class last: the closest setting wins. */
 .dark .jsf-form,
-.jsf-form[data-theme="dark"],
-[data-theme="dark"] .jsf-form {
-  --jsf-fg: #e6edf3;
-  --jsf-muted: #8d96a0;
-  --jsf-bg: #0d1117;
-  --jsf-surface: #161b22;
-  --jsf-border: #30363d;
-  --jsf-hover: #21262d;
-  --jsf-accent: #4493f8;
-  --jsf-accent-bg: #102a4c;
-  --jsf-error: #f85149;
-  --jsf-switch-off: #484f58;
-  color-scheme: dark;
-}
+[data-theme="dark"] .jsf-form { color-scheme: dark; }
+.light .jsf-form,
+[data-theme="light"] .jsf-form { color-scheme: light; }
+.jsf-form.dark,
+.jsf-form[data-theme="dark"] { color-scheme: dark; }
+.jsf-form.light,
+.jsf-form[data-theme="light"] { color-scheme: light; }
 
-@media (prefers-color-scheme: dark) {
-  .jsf-form:not(.light):not([data-theme="light"]) {
-    --jsf-fg: #e6edf3;
-    --jsf-muted: #8d96a0;
-    --jsf-bg: #0d1117;
-    --jsf-surface: #161b22;
-    --jsf-border: #30363d;
-    --jsf-hover: #21262d;
-    --jsf-accent: #4493f8;
-    --jsf-accent-bg: #102a4c;
-    --jsf-error: #f85149;
-    --jsf-switch-off: #484f58;
-    color-scheme: dark;
-  }
-  .light .jsf-form:not(.dark):not([data-theme="dark"]),
-  [data-theme="light"] .jsf-form:not(.dark):not([data-theme="dark"]) {
+/* Browsers without light-dark() (before 2024) get the light palette. */
+@supports not (color: light-dark(#000, #fff)) {
+  .jsf-form {
     --jsf-fg: #1f2328;
     --jsf-muted: #656d76;
     --jsf-bg: #ffffff;
@@ -62,7 +43,6 @@
     --jsf-accent-bg: #ddf4ff;
     --jsf-error: #cf222e;
     --jsf-switch-off: #afb8c1;
-    color-scheme: light;
   }
 }
 
@@ -229,6 +209,24 @@
 .jsf-range-output {
   min-width: 3ch;
   text-align: right;
+}
+
+/* Choice fields whose options come from an option source */
+.jsf-options-loading {
+  color: var(--jsf-muted);
+}
+.jsf-options-error {
+  margin: 4px 0 0;
+  color: var(--jsf-error);
+}
+
+/* Collapsible fieldset: x-jsf-presentation.collapsible */
+.jsf-collapsible > summary {
+  cursor: pointer;
+}
+.jsf-collapsible > summary:focus-visible {
+  outline: 2px solid var(--jsf-accent);
+  outline-offset: 2px;
 }
 
 /* Field with an input type no widget renders */

@@ -1,11 +1,9 @@
 import van from "vanjs-core";
 import type { Option, Widget, WidgetContext } from "../types.js";
 import { resolve } from "../theme.js";
-import { compact, fieldOptions, optionLookup } from "../util.js";
+import { compact, optionLookup } from "../util.js";
 
-const { div, input, label, option, select, small, span } = van.tags;
-
-const optionsOf = (ctx: WidgetContext): Option[] => fieldOptions(ctx.field);
+const { div, input, label, option, p, select, small, span } = van.tags;
 
 /** readOnly has no effect on selects, radios or checkboxes: they are disabled instead. */
 const isLocked = (ctx: WidgetContext) => Boolean(ctx.field.readOnly || ctx.field.disabled);
@@ -26,27 +24,44 @@ const groupAria = (ctx: WidgetContext, role: string) => compact({
   "aria-labelledby": `${ctx.id}-label`,
   "aria-describedby": ctx.attrs()["aria-describedby"],
   "aria-required": ctx.field.required ? "true" : undefined,
+  "aria-busy": () => (ctx.optionsStatus.val === "loading" ? "true" : "false"),
 });
 
 const optionDescription = (o: Option) =>
   o.description ? small({ class: "jsf-option-description" }, ` ${o.description}`) : null;
 
+/** Says so when an option source failed; empty otherwise. */
+const optionsNote = (ctx: WidgetContext) => () =>
+  ctx.optionsStatus.val === "error"
+    ? p({ class: "jsf-options-error", role: "status" }, ctx.texts.optionsError)
+    : span();
+
+/**
+ * Controls are rebuilt when the options change (an option source loaded), never while the user
+ * edits them: the value is read untracked, from the form.
+ */
 const selectWidget: Widget = (ctx) => {
-  const opts = optionsOf(ctx);
-  const lookup = optionLookup(opts);
-  const current = ctx.getValue();
   const placeholder = typeof ctx.field.placeholder === "string" ? ctx.field.placeholder : ctx.texts.selectPlaceholder;
-  const el = select(
+  const control = () => {
+    const opts = ctx.options.val;
+    const loading = ctx.optionsStatus.val === "loading";
+    const lookup = optionLookup(opts);
+    const current = ctx.getValue();
+    const el = select(
       compact({
         ...ctx.attrs(),
         placeholder: undefined,
         readOnly: undefined,
-        disabled: isLocked(ctx) || undefined,
+        disabled: isLocked(ctx) || loading || undefined,
+        "aria-busy": loading ? "true" : undefined,
         class: resolve(ctx.field.class, ctx.theme.select),
         onchange: (e: Event) => ctx.setValue(lookup((e.target as HTMLSelectElement).value)),
       }),
       // Without an empty option the browser shows the first one as chosen while the value is unset.
-      option({ class: ctx.theme.option || "", value: "", selected: current === undefined }, placeholder),
+      option(
+        { class: ctx.theme.option || "", value: "", selected: current === undefined },
+        loading ? ctx.texts.optionsLoading : placeholder,
+      ),
       opts.map((o) =>
         option(compact({
           class: ctx.theme.option || "",
@@ -57,19 +72,22 @@ const selectWidget: Widget = (ctx) => {
         }), o.label),
       ),
     ) as HTMLSelectElement;
-  // `selected` on a detached option is not honoured everywhere; set the value once mounted in the select.
-  el.value = current === undefined ? "" : String(current);
-  return [ctx.label(), ctx.description(), el, ctx.errorMessage()];
+    // `selected` on a detached option is not honoured everywhere; set the value once mounted in the select.
+    el.value = current === undefined ? "" : String(current);
+    return el;
+  };
+  return [ctx.label(), ctx.description(), control, optionsNote(ctx), ctx.errorMessage()];
 };
 
 const radioWidget: Widget = (ctx) => {
-  const current = ctx.getValue();
-  return [
-    groupTitle(ctx),
-    ctx.description(),
-    div(
+  const group = () => {
+    const opts = ctx.options.val;
+    const loading = ctx.optionsStatus.val === "loading";
+    const current = ctx.getValue();
+    return div(
       { ...groupAria(ctx, "radiogroup"), class: ctx.theme.radioGroup || "" },
-      optionsOf(ctx).map((o, i) =>
+      loading ? small({ class: "jsf-options-loading" }, ctx.texts.optionsLoading) : null,
+      opts.map((o, i) =>
         label(
           { class: ctx.theme.radioLabel || "" },
           input(compact({
@@ -87,9 +105,9 @@ const radioWidget: Widget = (ctx) => {
           optionDescription(o),
         ),
       ),
-    ),
-    ctx.errorMessage(),
-  ];
+    );
+  };
+  return [groupTitle(ctx), ctx.description(), group, optionsNote(ctx), ctx.errorMessage()];
 };
 
 /**
@@ -128,17 +146,17 @@ const checkboxWidget: Widget = (ctx) => {
   ];
 };
 
-/** An array whose items come from a fixed list: one checkbox per option, the value is the chosen values in option order. */
+/** An array whose items come from a list: one checkbox per option, the value is the chosen values in option order. */
 const multiselectWidget: Widget = (ctx) => {
-  const opts = optionsOf(ctx);
-  const current = ctx.getValue();
-  const chosen = new Set((Array.isArray(current) ? current : []).map(String));
-  const emit = () => ctx.setValue(opts.filter((o) => chosen.has(String(o.value))).map((o) => o.value));
-  return [
-    groupTitle(ctx),
-    ctx.description(),
-    div(
+  const group = () => {
+    const opts = ctx.options.val;
+    const loading = ctx.optionsStatus.val === "loading";
+    const current = ctx.getValue();
+    const chosen = new Set((Array.isArray(current) ? current : []).map(String));
+    const emit = () => ctx.setValue(opts.filter((o) => chosen.has(String(o.value))).map((o) => o.value));
+    return div(
       { ...groupAria(ctx, "group"), class: ctx.theme.checkboxGroup || "jsf-checkbox-group" },
+      loading ? small({ class: "jsf-options-loading" }, ctx.texts.optionsLoading) : null,
       opts.map((o, i) =>
         label(
           { class: ctx.theme.checkboxLabel || "jsf-checkbox-label" },
@@ -161,9 +179,9 @@ const multiselectWidget: Widget = (ctx) => {
           optionDescription(o),
         ),
       ),
-    ),
-    ctx.errorMessage(),
-  ];
+    );
+  };
+  return [groupTitle(ctx), ctx.description(), group, optionsNote(ctx), ctx.errorMessage()];
 };
 
 export const choiceWidgets: Record<string, Widget> = {

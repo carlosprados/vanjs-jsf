@@ -33,3 +33,18 @@ export const optionLookup = (options: Option[]) => {
 
 export const template = (s: string, vars: Record<string, string | number>): string =>
   s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+
+/**
+ * Keys a per-field setting (layout, validator, option source) is looked up by, most specific
+ * first: the dotted path, the path with list indexes as `*` (`people.*.name`), the name.
+ */
+export const fieldKeys = (path: readonly string[]): string[] => [...new Set([
+  path.join("."),
+  path.map((s) => (/^\d+$/.test(s) ? "*" : s)).join("."),
+  path[path.length - 1],
+])];
+
+export const lookupByPath = <T>(map: Record<string, T>, path: readonly string[]): T | undefined => {
+  for (const key of fieldKeys(path)) if (Object.hasOwn(map, key)) return map[key];
+  return undefined;
+};
