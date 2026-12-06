@@ -118,8 +118,9 @@ async function mountCodeEditor(ctx: WidgetContext, parent: HTMLElement): Promise
     ".cm-gutters": { margin: "1px" },
     ".cm-scroller": { overflow: "auto" },
   });
+  const parseJson = jsonParseLinter();
   const lang = f.codemirrorType === "json"
-    ? [json(), linter(jsonParseLinter())]
+    ? [json(), linter((view) => (view.state.doc.length > 0 ? parseJson(view) : []))]
     : [
       javascript({ typescript: f.codemirrorType === "typescript" }),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -139,9 +140,13 @@ async function mountCodeEditor(ctx: WidgetContext, parent: HTMLElement): Promise
       // so every update re-reads them and only edits emit a new value.
       EditorView.updateListener.of((u) => {
         let lintError = "";
-        forEachDiagnostic(u.state, (d) => {
-          if (!lintError && d.severity === "error") lintError = d.message;
-        });
+        // An empty editor is an absent value (the schema's `required` speaks for it), not a parse
+        // error: the JSON linter would otherwise keep an optional field invalid.
+        if (u.state.doc.length > 0) {
+          forEachDiagnostic(u.state, (d) => {
+            if (!lintError && d.severity === "error") lintError = d.message;
+          });
+        }
         if (u.docChanged) ctx.setValue(u.state.doc.toString() || undefined);
         ctx.setWidgetError(lintError);
       }),

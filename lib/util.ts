@@ -11,6 +11,16 @@ export const schemaOf = (field: JsfField): Record<string, unknown> => {
   return scoped?.properties?.[field.name] ?? {};
 };
 
+/** Options of a field: json-schema-form's (oneOf, anyOf, enum), else an array's `items.enum`. */
+export const fieldOptions = (field: JsfField): Option[] => {
+  if (Array.isArray(field.options) && field.options.length) return field.options;
+  const items = field.items as { enum?: unknown[] } | undefined;
+  if (Array.isArray(items?.enum)) {
+    return items.enum.map((v) => ({ label: typeof v === "string" ? v : JSON.stringify(v), value: v }));
+  }
+  return [];
+};
+
 export const toText = (v: unknown): string => (v === undefined || v === null ? "" : String(v));
 
 export const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);

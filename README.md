@@ -29,7 +29,7 @@ The input type comes from `x-jsf-presentation.inputType` or, when absent, is inf
 | `number` | `<input type="number">` with `min`/`max`/`step` (`step=1` for `integer`) | number |
 | `range` | slider plus its current value (starts at `default` or `minimum`) | number |
 | `textarea` | `<textarea>` (`rows`, `columns`) | string |
-| `select` | `<select>` with an empty first option (`placeholder` is its text) | the option's `const`, numbers kept as numbers |
+| `select` | `<select>` with an empty first option (`placeholder` is its text); also a string with `enum` | the option's `const`, numbers kept as numbers |
 | `radio` | radio group | the option's `const` |
 | `checkbox` | checkbox; `variant: "switch"` renders a toggle | `true`/`false` for booleans, the `const` otherwise |
 | `date` | native `<input type="date">`; `picker: "pikaday"` uses Pikaday | `YYYY-MM-DD` |
@@ -37,9 +37,9 @@ The input type comes from `x-jsf-presentation.inputType` or, when absent, is inf
 | `file` | drag & drop zone (see below) | file content |
 | `hidden` | `<input type="hidden">` | the value as given |
 | `fieldset` | `<fieldset>` with its sub-fields | nested object |
-| multi-select (array with `items.anyOf`) | one checkbox per option | array of the chosen `const`s |
+| multi-select (array with `items.anyOf` or `items.enum`) | one checkbox per option | array of the chosen values |
 | array of scalars | editable list with add/remove, honours `minItems`/`maxItems` | array |
-| `group-array` (array of objects) | one fieldset per item with add/remove | array of objects |
+| `group-array` (array of objects) | one fieldset per item with add/remove; `if/then/else` in the item schema applies to each item on its own | array of objects |
 
 Every control also takes from `x-jsf-presentation`: `placeholder`, `autocomplete`, `disabled`, `class`, `titleClass`, `descriptionClass`, `errorClass`, `containerClass`; and from the schema: `readOnly`, `maxLength`, `minimum`, `maximum`.
 
@@ -156,11 +156,24 @@ The file content is stored in `formValues` under the field name. Additional meta
 - **Falsy initial values are kept**: `0`, `false` and `""` in `initialValues` or `default` are not replaced.
 - **`isValid`** (a `State<boolean>`) is set when the form is built and after every change.
 - **Errors show once a field is touched**, and on every field after a submit attempt (or `form.jsf.validate()`).
-- **Inferred input types**: `jsform()` passes `strictInputType: false` to json-schema-form unless your config sets it. A schema json-schema-form rejects throws an error instead of rendering an empty form.
+- **Inferred input types**: `jsform()` passes `strictInputType: false` to json-schema-form unless your config sets it. A schema json-schema-form rejects throws an error naming vanjs-jsf.
+- **Hidden values are not validated**: a field hidden by a condition (`properties: { x: false }`) keeps what was typed but is neither validated nor submitted, so it never fails as "Not allowed".
 
-> A required boolean must be checked only when it declares `"x-jsf-presentation": { "inputType": "checkbox" }`; with an inferred checkbox json-schema-form accepts `false`.
+> `required` on a boolean only asks for a value, and `false` is one. A checkbox that must be ticked ("I accept the terms") declares `"const": true`.
 
-vanjs-jsf rewrites two schema shapes json-schema-form 0.12 cannot handle, without changing what they accept: `inputType: "date"` without `format: "date"` (it silently disabled validation of the whole form) gets `format: "date"`, and `type: "integer"` with `oneOf`/`anyOf` options (it broke the form) becomes `number`.
+vanjs-jsf runs on [json-schema-form](https://github.com/remoteoss/json-schema-form) 1.x, the TypeScript rewrite: native JSON Schema validation, no yup or lodash, ESM only. Any of its options (`customJsonLogicOps`, `legacyOptions`, `disallowNewConditionalOptions`…) can be passed in `config`, and `x-jsf-logic` validations and computed values work as documented there.
+
+## Dark mode
+
+`jsf-defaults.css` follows the system theme (`prefers-color-scheme`). To force one, put `class="dark"`/`"light"` or `data-theme="dark"`/`"light"` on the form or any ancestor; the form's `class` can be a `State`:
+
+```typescript
+const theme = van.state("dark");
+jsform({ schema, class: theme });            // → <form class="jsf-form dark">
+document.documentElement.dataset.theme = "dark"; // or for the whole page
+```
+
+The form always gets the class `jsf-form`, which also sets `color-scheme` so native controls (date pickers, checkboxes, scrollbars) follow. Every colour is a CSS variable you can override on `.jsf-form`: `--jsf-fg`, `--jsf-muted`, `--jsf-bg`, `--jsf-surface`, `--jsf-border`, `--jsf-hover`, `--jsf-accent`, `--jsf-accent-bg`, `--jsf-error`, `--jsf-switch-off`, `--jsf-radius`. The `code` field keeps its dark (Dracula) editor in both modes.
 
 ## Form handle
 
@@ -438,6 +451,14 @@ npm test             # Run the tests (vitest + happy-dom)
 npm run test:pack    # Pack and import the package with plain Node ESM
 npm run lint:fix     # Run ESLint with auto-fix
 ```
+
+## Upgrading from 0.6
+
+- json-schema-form 1.x replaces 0.12. Schemas keep working; validation messages may be worded differently.
+- A required boolean accepts `false`: use `"const": true` for a checkbox that must be ticked.
+- A string with `enum` renders a select (it was a text input).
+- The form element gets the class `jsf-form`; `jsf-defaults.css` is restyled on CSS variables, with dark mode.
+- An empty `code` field is no longer a JSON parse error.
 
 ## Upgrading from 0.5
 

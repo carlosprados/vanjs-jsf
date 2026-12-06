@@ -185,11 +185,11 @@ describe("choice widgets", () => {
     expect(config.formValues).toEqual({ size: 2, color: "g" });
   });
 
-  it("boolean checkbox starts false and a required one must be checked", async () => {
+  it("boolean checkbox starts false; `const: true` makes it one that must be checked", async () => {
     const { el, config, isValid } = mount({
       type: "object",
       properties: {
-        agree: { type: "boolean", title: "Agree", "x-jsf-presentation": { inputType: "checkbox" } },
+        agree: { type: "boolean", const: true, title: "Agree", "x-jsf-presentation": { inputType: "checkbox" } },
         news: { type: "boolean", title: "News", "x-jsf-presentation": { inputType: "checkbox", variant: "switch" } },
       },
       required: ["agree"],
@@ -237,6 +237,7 @@ describe("text-like widgets", () => {
     expect(field(el, "locked").readOnly).toBe(true);
     expect(el.outerHTML).not.toContain("undefined");
     expect(el.noValidate).toBe(true);
+    expect(el.className).toBe("jsf-form");
     expect(el.hasAttribute("schema")).toBe(false);
   });
 
@@ -372,7 +373,7 @@ describe("file", () => {
   });
 });
 
-describe("json-schema-form workarounds", () => {
+describe("json-schema-form 0.12 regressions stay fixed", () => {
   it("a date field without format does not disable validation of the whole form", () => {
     const { el, isValid } = mount({
       type: "object",
@@ -397,8 +398,81 @@ describe("json-schema-form workarounds", () => {
     expect(config.formValues).toEqual({ level: 2 });
   });
 
-  it("an invalid schema throws instead of rendering an empty form", () => {
-    expect(() => jsform({ schema: { type: "object", properties: { a: { type: "string" } } }, config: { strictInputType: true } }))
-      .toThrow(/invalid JSON Schema/);
+  it("a schema json-schema-form rejects throws an error that names vanjs-jsf", () => {
+    expect(() => jsform({
+      schema: { type: "object", properties: { a: { type: "string" } } },
+      config: { customJsonLogicOps: { broken: 1 } },
+    })).toThrow(/vanjs-jsf: json-schema-form rejected the schema/);
+  });
+});
+
+describe("options from enum", () => {
+  it("a string enum renders a select, an array of enum items a checkbox group", () => {
+    const { el, config } = mount({
+      type: "object",
+      properties: {
+        level: { type: "string", title: "Level", enum: ["low", "high"] },
+        days: { type: "array", title: "Days", items: { type: "string", enum: ["mon", "tue", "wed"] } },
+      },
+    });
+    expect(field(el, "level").tagName).toBe("SELECT");
+    choose(field(el, "level"), "high");
+    const boxes = el.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name="days"]');
+    expect(boxes.length).toBe(3);
+    choose(boxes[1], true);
+    expect(config.formValues).toEqual({ level: "high", days: ["tue"] });
+  });
+});
+
+describe("conditions inside group-array items", () => {
+  it("shows and hides an item's sub-fields from that item's own values", async () => {
+    const { el, config, isValid } = mount({
+      type: "object",
+      properties: {
+        people: {
+          type: "array",
+          title: "People",
+          items: {
+            type: "object",
+            properties: {
+              kind: { type: "string", title: "Kind", oneOf: [{ const: "a", title: "A" }, { const: "b", title: "B" }] },
+              extra: { type: "string", title: "Extra" },
+            },
+            allOf: [{
+              if: { properties: { kind: { const: "b" } }, required: ["kind"] },
+              then: { required: ["extra"] },
+              else: { properties: { extra: false } },
+            }],
+          },
+        },
+      },
+    }, { config: { initialValues: { people: [{ kind: "a", extra: "kept" }, { kind: "b" }] } } });
+    await settle();
+    const container = (n: string) => field(el, n).closest("div")!.className;
+    expect(container("people.0.extra")).toContain("jsf-hidden");
+    expect(container("people.1.extra")).not.toContain("jsf-hidden");
+    // Hidden values are not submitted nor rejected; the visible required one is.
+    expect(config.formValues).toEqual({ people: [{ kind: "a" }, { kind: "b" }] });
+    expect(isValid.val).toBe(false);
+    type(field(el, "people.1.extra"), "x");
+    await settle();
+    expect(isValid.val).toBe(true);
+    choose(el.querySelector('input[name="people.0.kind"][value="b"]') as HTMLInputElement, true);
+    await settle();
+    expect(container("people.0.extra")).not.toContain("jsf-hidden");
+    expect(config.formValues).toEqual({ people: [{ kind: "b", extra: "kept" }, { kind: "b", extra: "x" }] });
+  });
+});
+
+describe("form class", () => {
+  it("keeps the caller's class next to jsf-form, static or reactive", async () => {
+    const schema = { type: "object", properties: { a: { type: "string", title: "A" } } };
+    expect(jsform({ schema, class: "grid grid-cols-2" }).className).toBe("jsf-form grid grid-cols-2");
+    const mode = van.state("light");
+    const el = jsform({ schema, class: mode });
+    document.body.replaceChildren(el);
+    mode.val = "dark";
+    await settle();
+    expect(el.className).toBe("jsf-form dark");
   });
 });
