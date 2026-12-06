@@ -8,7 +8,7 @@
     "form",
     "ui-library"
   ],
-  "version": "0.5.1",
+  "version": "0.5.2",
   "author": {
     "name": "Carlos Prados",
     "email": "carlos.prados@gmail.com"
@@ -28,26 +28,24 @@
     "lint": "eslint lib/",
     "lint:fix": "eslint lib/ --fix"
   },
-  "peerDependencies": {
-    "typescript": "^5.7.3"
-  },
   "dependencies": {
-    "@codemirror/lang-javascript": "^6.2.3",
-    "@codemirror/lang-json": "^6.0.1",
-    "@codemirror/lint": "^6.0.0",
-    "@remoteoss/json-schema-form": "^0.11.9-beta.0",
-    "codemirror": "^6.0.1",
-    "eslint-linter-browserify": "^9.20.1",
-    "globals": "^17.0.0",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lint": "^6.9.8",
+    "@remoteoss/json-schema-form": "^0.12.5-beta.0",
+    "codemirror": "^6.0.2",
+    "eslint-linter-browserify": "^10.16.0",
+    "globals": "^17.15.0",
     "pikaday": "^1.8.2",
     "thememirror": "^2.0.1",
-    "vanjs-core": "^1.5.3"
+    "vanjs-core": "^1.6.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/pikaday": "^1.7.9",
-    "eslint": "^10.2.0",
-    "typescript-eslint": "^8.58.0",
-    "vite": "^6.0.9"
+    "@types/pikaday": "^1.7.10",
+    "eslint": "^10.16.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.1"
   }
 }
