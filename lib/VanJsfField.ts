@@ -1,7 +1,7 @@
 import van from "vanjs-core";
-import type { JsfField, Widget, WidgetContext } from "./types";
-import { JsfTheme, JsfTexts, resolve } from "./theme";
-import { compact } from "./util";
+import type { JsfField, Widget, WidgetContext } from "./types.js";
+import { JsfTheme, JsfTexts, resolve } from "./theme.js";
+import { compact } from "./util.js";
 
 const { div, label, p, span } = van.tags;
 

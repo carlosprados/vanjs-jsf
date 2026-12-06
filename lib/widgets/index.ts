@@ -1,12 +1,12 @@
 import van from "vanjs-core";
-import type { Widget } from "../types";
-import { resolve } from "../theme";
-import { basicWidgets } from "./basic";
-import { choiceWidgets } from "./choice";
-import { dateWidget } from "./date";
-import { codeWidget } from "./code";
-import { fileWidget } from "./file";
-import { arrayWidget, groupArrayWidget } from "./array";
+import type { Widget } from "../types.js";
+import { resolve } from "../theme.js";
+import { basicWidgets } from "./basic.js";
+import { choiceWidgets } from "./choice.js";
+import { dateWidget } from "./date.js";
+import { codeWidget } from "./code.js";
+import { fileWidget } from "./file.js";
+import { arrayWidget, groupArrayWidget } from "./array.js";
 
 const { fieldset, legend } = van.tags;
 
