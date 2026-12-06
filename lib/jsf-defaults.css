@@ -77,3 +77,83 @@
 .jsf-array-add:hover {
   background: #f0f0f0;
 }
+
+/* Array of objects (group-array): one fieldset per item */
+.jsf-array-group-item {
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.jsf-array-group-item > .jsf-array-remove {
+  align-self: flex-end;
+}
+
+/* Checkbox, multi-select checkbox group */
+.jsf-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.jsf-checkbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.jsf-option-description {
+  color: #888;
+}
+
+/* Switch: a checkbox with x-jsf-presentation.variant = "switch" */
+.jsf-switch {
+  appearance: none;
+  width: 2.2em;
+  height: 1.2em;
+  border-radius: 1em;
+  background: #ccc;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.2s;
+  margin: 0;
+}
+.jsf-switch::before {
+  content: "";
+  position: absolute;
+  top: 0.1em;
+  left: 0.1em;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s;
+}
+.jsf-switch:checked {
+  background: #4a90d9;
+}
+.jsf-switch:checked::before {
+  transform: translateX(1em);
+}
+.jsf-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Range: slider with its current value */
+.jsf-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.jsf-range-output {
+  min-width: 3ch;
+  text-align: right;
+}
+
+/* Field with an input type no widget renders */
+.jsf-unsupported {
+  border: 1px dashed gray;
+  padding: 8px;
+}

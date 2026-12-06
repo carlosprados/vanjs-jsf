@@ -15,23 +15,33 @@ This library provides a robust and flexible solution for dynamically generating 
 - [x] **Headless UI Integration**: Utilize Headless UI's components for accessible and modern interfaces.
 - [x] **TypeScript-first Approach**: Enjoy strong typing and enhanced developer experience with TypeScript.
 - [x] **Validation Support**: Easily integrate JSON Schema-based validation for seamless user input handling.
-- [ ] **Extensible Architecture**: Add custom widgets, field types, and behaviours as needed.
+- [x] **Extensible Architecture**: Register your own widgets, or replace the built-in ones, with the `widgets` option.
 
 ### Available components
 
-The currently supported form element types are:
+The input type comes from `x-jsf-presentation.inputType` or, when absent, is inferred from the schema (`boolean` → checkbox, `format: "email"` → email, `format: "date"` → date, `object` → fieldset, array of objects → group-array…).
 
-- text = "text"
-- number = "number"
-- textarea = "textarea"
-- password = "password"
-- select = "select"
-- radio = "radio"
-- date = "date" (Pikaday)
-- code = "code" (CodeMirror with JSON, JavaScript, TypeScript support)
-- fieldset = "fieldset"
-- file = "file" (drag & drop, with configurable `readAs` mode and size validation)
-- array (repeatable list of scalar items: number/integer/string/boolean, with add/remove controls)
+| Input type | Renders | Value |
+| --- | --- | --- |
+| `text`, `password`, `email`, `url`, `tel`, `search` | `<input>` of that type | string |
+| `time`, `datetime-local`, `month`, `week` | native picker | string |
+| `color` | colour picker (starts at `#000000`) | string |
+| `number` | `<input type="number">` with `min`/`max`/`step` (`step=1` for `integer`) | number |
+| `range` | slider plus its current value (starts at `default` or `minimum`) | number |
+| `textarea` | `<textarea>` (`rows`, `columns`) | string |
+| `select` | `<select>` with an empty first option (`placeholder` is its text) | the option's `const`, numbers kept as numbers |
+| `radio` | radio group | the option's `const` |
+| `checkbox` | checkbox; `variant: "switch"` renders a toggle | `true`/`false` for booleans, the `const` otherwise |
+| `date` | native `<input type="date">`; `picker: "pikaday"` uses Pikaday | `YYYY-MM-DD` |
+| `code` | CodeMirror with JSON/JavaScript/TypeScript linting | string |
+| `file` | drag & drop zone (see below) | file content |
+| `hidden` | `<input type="hidden">` | the value as given |
+| `fieldset` | `<fieldset>` with its sub-fields | nested object |
+| multi-select (array with `items.anyOf`) | one checkbox per option | array of the chosen `const`s |
+| array of scalars | editable list with add/remove, honours `minItems`/`maxItems` | array |
+| `group-array` (array of objects) | one fieldset per item with add/remove | array of objects |
+
+Every control also takes from `x-jsf-presentation`: `placeholder`, `autocomplete`, `disabled`, `class`, `titleClass`, `descriptionClass`, `errorClass`, `containerClass`; and from the schema: `readOnly`, `maxLength`, `minimum`, `maximum`.
 
 ## Getting Started
 
@@ -137,6 +147,101 @@ const schema = {
 
 The file content is stored in `formValues` under the field name. Additional metadata is stored as `<fieldName>__fileName`, `<fieldName>__fileSize`, and `<fieldName>__fileType`.
 
+## Values and validation
+
+- **Values are nested as the schema is.** A field `street` inside the object `address` is `formValues.address.street`. `initialValues` may be nested too; the dotted form (`{"address.street": "…"}`) is still accepted.
+- **`config.formValues` is reassigned** (not mutated) when the form is built and after every change, so a `Proxy` on `config` sees each update.
+- **Hidden fields are left out** of `config.formValues`, but what the user typed is kept: if the field is shown again, its value comes back.
+- **An empty input is an absent value**, not `""`: an optional number left blank no longer fails as "must be a number".
+- **Falsy initial values are kept**: `0`, `false` and `""` in `initialValues` or `default` are not replaced.
+- **`isValid`** (a `State<boolean>`) is set when the form is built and after every change.
+- **Errors show once a field is touched**, and on every field after a submit attempt (or `form.jsf.validate()`).
+- **Inferred input types**: `jsform()` passes `strictInputType: false` to json-schema-form unless your config sets it. A schema json-schema-form rejects throws an error instead of rendering an empty form.
+
+> A required boolean must be checked only when it declares `"x-jsf-presentation": { "inputType": "checkbox" }`; with an inferred checkbox json-schema-form accepts `false`.
+
+vanjs-jsf rewrites two schema shapes json-schema-form 0.12 cannot handle, without changing what they accept: `inputType: "date"` without `format: "date"` (it silently disabled validation of the whole form) gets `format: "date"`, and `type: "integer"` with `oneOf`/`anyOf` options (it broke the form) becomes `number`.
+
+## Form handle
+
+`jsform()` returns the `<form>` element with a `jsf` property:
+
+```typescript
+const formEl = jsform({ schema, config });
+formEl.jsf.getValues();            // values of the visible fields
+formEl.jsf.setValues({ a: "x" });  // replace the values and re-render
+formEl.jsf.reset();                // back to initialValues
+formEl.jsf.validate();             // show every error, return validity
+```
+
+The form is rendered with `novalidate`: validation is json-schema-form's, and native constraints such as `max` or `maxLength` only act as input hints.
+
+## Custom widgets
+
+A widget renders the content of one field container. Register widgets by input type, or pick one per field with `x-jsf-presentation.widget`:
+
+```typescript
+import { jsform, type Widget } from "vanjs-jsf";
+import van from "vanjs-core";
+const { input } = van.tags;
+
+const slug: Widget = (ctx) => [
+  ctx.label(),
+  ctx.description(),
+  input({
+    ...ctx.attrs(),              // id, name, placeholder, readOnly, aria wiring
+    value: String(ctx.getValue() ?? ""),
+    oninput: (e: Event) =>
+      ctx.setValue((e.target as HTMLInputElement).value.toLowerCase().replace(/\W+/g, "-")),
+  }),
+  ctx.errorMessage(),
+];
+
+jsform({
+  schema: {
+    type: "object",
+    properties: {
+      id: { type: "string", title: "Id", "x-jsf-presentation": { inputType: "slug" } },
+      title: { type: "string", title: "Title", "x-jsf-presentation": { widget: "slug" } },
+    },
+  },
+  widgets: { slug },
+});
+```
+
+The context also gives `setWidgetError(msg)` for errors the widget itself detects (they keep the form invalid), `setMeta(key, value)` to store `<name>__<key>` next to the value, `error` and `visible` states, and `theme`/`texts`. `builtinWidgets` is exported, so a custom widget can wrap a built-in one; a `widgets` entry with a built-in key (`text`, `select`…) replaces it.
+
+## Texts
+
+The strings the library renders itself can be replaced, e.g. for translation:
+
+```typescript
+jsform({
+  schema,
+  texts: {
+    add: "+ Añadir",
+    remove: "Quitar",
+    dropFile: "Suelta un fichero o haz clic",
+    dropFileAccept: "Suelta un fichero o haz clic ({accept})",
+    clearFile: "Quitar",
+    readingFile: "Leyendo…",
+    fileTooLarge: "El fichero supera {max} MB",
+    fileReadError: "No se pudo leer el fichero",
+    selectPlaceholder: "Elige…",
+  },
+});
+```
+
+A group-array's add button takes `x-jsf-presentation.addFieldText` first.
+
+## Date picker
+
+`date` fields render the browser's native date input. For Pikaday instead, set `"x-jsf-presentation": { "inputType": "date", "picker": "pikaday" }` and include its stylesheet, which the library no longer loads from a CDN:
+
+```typescript
+import "pikaday/css/pikaday.css";
+```
+
 ## Theming
 
 By default, vanjs-jsf applies minimal semantic CSS classes (e.g. `jsf-dropzone`, `jsf-file-info`). You can import the default styles:
@@ -204,7 +309,7 @@ const formEl = jsform({
 | `description`       | Description `<div>` below the label                    |
 | `error`             | Error `<p>` below the input                            |
 | `requiredIndicator` | `<span>` with "\*" next to required field labels       |
-| `input`             | `<input>` for text, number, and date fields            |
+| `input`             | `<input>` for text-like, number, range and date fields |
 | `textarea`          | `<textarea>` elements                                  |
 | `select`            | `<select>` elements                                    |
 | `option`            | `<option>` elements inside selects                     |
@@ -212,6 +317,11 @@ const formEl = jsform({
 | `radioLabel`        | `<label>` wrapping each radio option                   |
 | `radioInput`        | `<input type="radio">` elements                        |
 | `fieldset`          | `<fieldset>` elements                                  |
+| `rangeOutput`       | Current value next to a slider                         |
+| `checkboxLabel`     | `<label>` wrapping a checkbox (single or in a group)   |
+| `checkboxInput`     | `<input type="checkbox">` elements                     |
+| `checkboxGroup`     | Container of a multi-select's checkboxes               |
+| `arrayGroupItem`    | `<fieldset>` of each group-array item                  |
 | `legend`            | `<legend>` elements (falls back to `label` if not set) |
 | `arrayItems`        | Container `<div>` wrapping the list of array items     |
 | `arrayRow`          | `<div>` wrapping each array item (input + remove)      |
@@ -324,8 +434,19 @@ npm install          # Install dependencies
 npm run dev          # Start Vite dev server (port 3030)
 npm run build        # Compile lib/ → dist/ (tsc, ESM + .d.ts) + copy CSS
 npm run lint         # Run ESLint
+npm test             # Run the tests (vitest + happy-dom)
 npm run lint:fix     # Run ESLint with auto-fix
 ```
+
+## Upgrading from 0.5
+
+- Values of fields inside a fieldset are nested (`{address: {street}}`), not dotted keys (`{"address.street"}`).
+- `config.formValues` leaves out hidden fields, and blank inputs are absent rather than `""`.
+- `config.formValues` is set as soon as the form is built, not only after the first change.
+- `date` is the native date input; Pikaday is opt-in with `picker: "pikaday"` and its CSS is no longer fetched from jsdelivr.
+- Field ids are prefixed per form (`jsf1-name`) so two forms can share a page; pass `idPrefix` to choose it.
+- Fields with types that used to show "unsupported" (`checkbox`, `email`, arrays of objects…) now render.
+- An invalid schema throws.
 
 ## Publishing
 
