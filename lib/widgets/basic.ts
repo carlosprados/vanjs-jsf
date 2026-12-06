@@ -1,8 +1,8 @@
 import van from "vanjs-core";
-import type { Widget, WidgetContext } from "../types";
-import { resolve } from "../theme";
-import { emptyToUndefined } from "../values";
-import { compact, num, toText } from "../util";
+import type { Widget, WidgetContext } from "../types.js";
+import { resolve } from "../theme.js";
+import { emptyToUndefined } from "../values.js";
+import { compact, num, toText } from "../util.js";
 
 const { input, textarea, output, div } = van.tags;
 

@@ -435,6 +435,7 @@ npm run dev          # Start Vite dev server (port 3030)
 npm run build        # Compile lib/ → dist/ (tsc, ESM + .d.ts) + copy CSS
 npm run lint         # Run ESLint
 npm test             # Run the tests (vitest + happy-dom)
+npm run test:pack    # Pack and import the package with plain Node ESM
 npm run lint:fix     # Run ESLint with auto-fix
 ```
 

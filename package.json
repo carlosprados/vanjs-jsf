@@ -8,7 +8,7 @@
     "form",
     "ui-library"
   ],
-  "version": "0.6.0",
+  "version": "0.6.1",
   "author": {
     "name": "Carlos Prados",
     "email": "carlos.prados@gmail.com"
@@ -28,7 +28,8 @@
     "lint": "eslint lib/",
     "lint:fix": "eslint lib/ --fix",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:pack": "scripts/pack-smoke.sh"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",

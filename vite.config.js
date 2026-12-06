@@ -11,8 +11,8 @@ export default defineConfig({
   test: {
     environment: "happy-dom",
     include: ["tests/**/*.test.ts"],
-    // json-schema-form's ESM imports "lodash/get" with no extension, which Node's resolver
-    // rejects: let Vite transform it instead of loading it raw.
+    // Run json-schema-form through Vite so the tests use its ESM build, as bundlers do (raw
+    // Node loads its CJS build instead; scripts/pack-smoke.sh covers that path).
     server: { deps: { inline: ["@remoteoss/json-schema-form"] } },
   },
 });

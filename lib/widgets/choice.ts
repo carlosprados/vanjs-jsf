@@ -1,7 +1,7 @@
 import van from "vanjs-core";
-import type { Option, Widget, WidgetContext } from "../types";
-import { resolve } from "../theme";
-import { compact, optionLookup } from "../util";
+import type { Option, Widget, WidgetContext } from "../types.js";
+import { resolve } from "../theme.js";
+import { compact, optionLookup } from "../util.js";
 
 const { div, input, label, option, select, small, span } = van.tags;
 

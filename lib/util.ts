@@ -1,4 +1,4 @@
-import type { JsfField, Option } from "./types";
+import type { JsfField, Option } from "./types.js";
 
 /** Drops `undefined`/`null` entries: VanJS would otherwise render them as the string "undefined". */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

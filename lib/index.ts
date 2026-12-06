@@ -1,8 +1,8 @@
-export { jsform } from "./VanJsfForm";
-export type { JsformAttributes, JsfConfig, VanJsfForm } from "./VanJsfForm";
-export { builtinWidgets } from "./widgets";
-export { defaultTexts } from "./theme";
-export type { JsfTheme, JsfLayout, JsfTexts } from "./theme";
+export { jsform } from "./VanJsfForm.js";
+export type { JsformAttributes, JsfConfig, VanJsfForm } from "./VanJsfForm.js";
+export { builtinWidgets } from "./widgets/index.js";
+export { defaultTexts } from "./theme.js";
+export type { JsfTheme, JsfLayout, JsfTexts } from "./theme.js";
 export type {
   JsfField,
   JsfFormElement,
@@ -11,4 +11,4 @@ export type {
   Option,
   Widget,
   WidgetContext,
-} from "./types";
+} from "./types.js";

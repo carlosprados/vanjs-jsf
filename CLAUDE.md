@@ -23,11 +23,13 @@ npm run build    # Compile lib/ → dist/ (tsc, ESM + .d.ts) and copy jsf-defaul
 npm run lint     # Run ESLint on lib/
 npm run lint:fix # Run ESLint with auto-fix
 npm test         # Run the tests (vitest + happy-dom)
+npm run test:pack # Pack the tarball and import it with plain Node ESM (scripts/pack-smoke.sh)
 ```
 
 ## Build Details
 
 - **TypeScript** (build): `tsc` compiles `lib/` → `dist/` as per-module ESM with `.d.ts`. This *is* the published runtime. `dist/index.js` re-exports `jsform` from `./VanJsfForm`; heavy field deps (CodeMirror/ESLint/Pikaday) stay behind dynamic `import()` so the consumer's bundler code-splits them. Strict mode, ESNext target/module.
+- **Node-compatible ESM**: `module`/`moduleResolution` are `NodeNext`, so every relative import carries `.js` (TS enforces it). json-schema-form declares no `exports` (Node loads its CJS build, bundlers its ESM): `VanJsfForm.ts` reads `createHeadlessForm` through `interop()`. `npm run test:pack` (also in CI) guards both — v0.6.0 shipped extensionless imports and failed in Node.
 - **No bundler**: the package ships unbundled per-module ESM — consumers bundle it themselves. `lib/main.ts` is the demo (served by vite in dev) and is excluded from the package via tsconfig.
 - **publish.sh**: removes dist/, runs `npm run build`, then `npm publish --access public`.
 - **npm package**: https://www.npmjs.com/package/vanjs-jsf
@@ -71,4 +73,4 @@ Fields use `x-jsf-presentation` for UI hints (`inputType`, `widget`, `placeholde
 - All UI reactivity through VanJS `van.state()` and `van.derive()` — no other state management
 - `refresh()` reads no reactive state: it runs inside the group-array binding
 - List widgets re-render rows only on add/remove (a `version` state), never while typing
-- json-schema-form's ESM does not load in plain Node (`lodash/get` without extension): tests inline it via `test.server.deps.inline` in `vite.config.js`
+- vitest inlines json-schema-form (`test.server.deps.inline`) so the suite runs on its ESM build, the one bundlers use; the Node/CJS path is covered by `test:pack`
