@@ -22,6 +22,7 @@ npm run dev      # Start Vite dev server (port 3030, auto-opens browser)
 npm run build    # Compile lib/ → dist/ (tsc, ESM + .d.ts) and copy jsf-defaults.css
 npm run lint     # Run ESLint on lib/
 npm run lint:fix # Run ESLint with auto-fix
+npm test         # Run the tests (vitest + happy-dom)
 ```
 
 ## Build Details
@@ -33,34 +34,41 @@ npm run lint:fix # Run ESLint with auto-fix
 
 ## Architecture
 
-The library exports a single function `jsform()` that returns an `HTMLFormElement`:
+The library exports `jsform()`, which returns the `<form>` element with a `jsf` handle (`getValues`, `setValues`, `reset`, `validate`):
 
 ```
-lib/index.ts          → Re-exports jsform from VanJsfForm
-lib/VanJsfForm.ts     → jsform() function + VanJsfForm class (form state, validation, field coordination)
-lib/VanJsfField.ts    → VanJsfField class (renders individual fields using VanJS tags)
-lib/VanJSComponent.ts → Abstract base with render() contract
-lib/JsfUtils.ts       → Helper to find fields by name
-lib/main.ts           → Demo app (not part of the published package)
+lib/index.ts          → Public exports (jsform, builtinWidgets, defaultTexts, types)
+lib/VanJsfForm.ts     → jsform() + VanJsfForm: values, validation, visibility, FieldHost for fields
+lib/VanJsfField.ts    → VanJsfField: one field's state (visible, error, touched), ids, common attrs, widget dispatch
+lib/widgets/          → Built-in widgets: basic (text-like, number, range, textarea, hidden), choice (select,
+                        radio, checkbox, multiselect), date, code, file, array (scalar list, group-array), index (registry + fieldset)
+lib/types.ts          → JsfField, Widget, WidgetContext, JsfFormHandle
+lib/schema.ts         → normalizeSchema: rewrites schema shapes json-schema-form 0.12 cannot handle
+lib/values.ts         → getIn/setIn/clone over the nested values
+lib/theme.ts          → JsfTheme, JsfLayout, JsfTexts
+lib/main.ts           → Demo with every field type (not part of the published package)
+tests/                → vitest + happy-dom
 ```
 
 ### Data Flow
 
-1. `jsform({schema, config, ...})` creates a `VanJsfForm` which calls `createHeadlessForm()` from @remoteoss/json-schema-form
-2. `VanJsfForm.getFieldsAndValuesFromJsf()` recursively maps headless fields → `VanJsfField` instances (supports nested fieldsets)
-3. Each `VanJsfField.render()` produces DOM elements using VanJS tag functions, with reactive `State<T>` for visibility and errors
-4. On input change → `VanJsfForm.handleFieldChange()` → updates `formValues` → calls `headlessForm.handleValidation()` → updates field visibility/errors via reactive state
+1. `jsform()` normalizes the schema and calls `createHeadlessForm()` (with `strictInputType: false` unless the config sets it). An `isError` result throws.
+2. `VanJsfForm.buildFields()` maps headless fields to a `VanJsfField` tree (fieldset → `children`; group-array items → `items`, rebuilt by the widget). The headless field objects are never mutated.
+3. Values live nested in `VanJsfForm.values`, addressed by each field's `path` (`["address", "street"]`, `["people", "0", "n"]`).
+4. A widget calls `ctx.setValue()` → `setIn` → `refresh()`: `handleValidation` on a **copy** of the values (it nulls hidden fields in place), then each field's `visible`/`error`, `isValid`, and `config.formValues = getValues()` (visible fields only, reassigned so a Proxy sees it).
+5. Errors are shown once a field is touched, or on all fields after a submit / `jsf.validate()`.
 
-### Supported Field Types
+### Widgets
 
-text, number, textarea, select, radio, date (Pikaday), code (CodeMirror), fieldset
+A widget is `(ctx: WidgetContext) => ChildDom` rendering the inside of the field container (the container and its visibility class belong to `VanJsfField`). The key is `x-jsf-presentation.widget`, else `inputType`, with arrays mapped to `multiselect` (has options), `array` or `group-array`. User `widgets` override `builtinWidgets`. To add a type: write a widget in `lib/widgets/` and register it in `lib/widgets/index.ts`.
 
 ### JSON Schema Extensions
 
-Fields use `x-jsf-presentation` for UI hints (`inputType`, `rows`, `columns`, `codemirrorType`). Conditional visibility uses standard `allOf` with `if/then/else`. Field order is controlled by `x-jsf-order`.
+Fields use `x-jsf-presentation` for UI hints (`inputType`, `widget`, `placeholder`, `variant: "switch"`, `picker: "pikaday"`, `rows`, `columns`, `codemirrorType`, `accept`, `maxSizeMB`, `readAs`, `addFieldText`). Conditional visibility uses standard `allOf` with `if/then/else`. Field order is controlled by `x-jsf-order`.
 
 ## Key Patterns
 
 - All UI reactivity through VanJS `van.state()` and `van.derive()` — no other state management
-- Field rendering is a switch on `inputType` inside `VanJsfField.render()`
-- To add a new field type: add a case in `VanJsfField.render()` with appropriate HTML structure and change handler
+- `refresh()` reads no reactive state: it runs inside the group-array binding
+- List widgets re-render rows only on add/remove (a `version` state), never while typing
+- json-schema-form's ESM does not load in plain Node (`lodash/get` without extension): tests inline it via `test.server.deps.inline` in `vite.config.js`

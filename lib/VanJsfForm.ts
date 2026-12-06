@@ -1,167 +1,289 @@
-import van, { State } from "vanjs-core";
+import van, { ChildDom, State } from "vanjs-core";
+import { createHeadlessForm, HeadlessFormOutput, JSONSchemaObjectType } from "@remoteoss/json-schema-form";
 
-import {
-  createHeadlessForm,
-  HeadlessFormOutput,
-  Fields,
-  JSONSchemaObjectType,
-} from "@remoteoss/json-schema-form";
-
-import { VanJsfField, MultiType } from "./VanJsfField";
-import { JsfTheme, JsfLayout } from "./theme";
+import { VanJsfField, FieldHost } from "./VanJsfField";
+import type { JsfField, JsfFormElement, JsfFormHandle, JsfWidgets, Widget } from "./types";
+import { JsfTheme, JsfLayout, JsfTexts, defaultTexts } from "./theme";
+import { builtinWidgets } from "./widgets";
+import { arrayBounds, blankGroupItem, blankItem, itemTypeOf } from "./widgets/array";
+import { clone, getIn, setIn } from "./values";
+import { normalizeSchema } from "./schema";
 
 const { form } = van.tags;
 
+const FILE_META = ["fileName", "fileSize", "fileType"];
 
-class VanJsfForm {
-  schema: JSONSchemaObjectType;
-  config: Record<string, any>;
-  isValid: State<boolean> | undefined;
-  headlessForm: HeadlessFormOutput;
-  formFields: VanJsfField[];
-  formValues: Record<string, any>;
+let formSeq = 0;
+
+/** The config object shared with the caller: `formValues` is reassigned on every change. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type JsfConfig = Record<string, any> & {
+  initialValues?: Record<string, unknown>;
+  formValues?: Record<string, unknown>;
+};
+
+export interface JsformAttributes {
+  schema: object;
+  config?: JsfConfig;
+  /** Set to the form's validity after every change, and once when the form is built. */
+  isValid?: State<boolean>;
+  theme?: JsfTheme;
+  layout?: JsfLayout;
+  /** Extra or replacement widgets, keyed by input type or by `x-jsf-presentation.widget`. */
+  widgets?: JsfWidgets;
+  texts?: Partial<JsfTexts>;
+  /** Prefix of every DOM id in the form. Defaults to a per-form unique value. */
+  idPrefix?: string;
+  onsubmit?: (e: SubmitEvent) => void;
+  onchange?: (form: VanJsfForm, e: Event) => void;
+  [attribute: string]: unknown;
+}
+
+interface FormOptions {
+  isValid?: State<boolean>;
   theme: JsfTheme;
   layout: JsfLayout;
+  widgets: JsfWidgets;
+  texts: JsfTexts;
+  idPrefix: string;
+}
 
-  constructor(jsonSchema: JSONSchemaObjectType, config: Record<string, any>, isValid?: State<boolean>, theme: JsfTheme = {}, layout: JsfLayout = {}) {
-    // Bind methods to instance. Needed to pass functions as props to child components
-    //this.handleSubmit = this.handleSubmit.bind(this);
-    this.handleFieldChange = this.handleFieldChange.bind(this);
-    // Receive parameters
-    this.schema = jsonSchema;
+export class VanJsfForm implements FieldHost {
+  readonly headlessForm: HeadlessFormOutput;
+  readonly config: JsfConfig;
+  readonly theme: JsfTheme;
+  readonly texts: JsfTexts;
+  readonly idPrefix: string;
+  private readonly layout: JsfLayout;
+  private readonly widgets: JsfWidgets;
+  private readonly isValid?: State<boolean>;
+  private readonly initialValues: Record<string, unknown>;
+  /** All values, hidden fields included: json-schema-form evaluates conditions on them. */
+  private values: Record<string, unknown> = {};
+  fields: VanJsfField[] = [];
+  private nodes: Element[] = [];
+  private submitted = false;
+
+  constructor(schema: object, config: JsfConfig, opts: FormOptions) {
     this.config = config;
-    this.isValid = isValid || undefined;
-    this.theme = theme;
-    this.layout = layout;
-    // Working with parameters
-    const initialValues = { ...config?.initialValues };
-    this.headlessForm = createHeadlessForm(jsonSchema, config);
-    this.config.initialValues = initialValues;
-    // Read documentation about `getFieldsAndValuedFromJsf` method below
-    const { vanJsfFields, formValues } = this.getFieldsAndValuesFromJsf(
-      this.headlessForm,
-      this.config.initialValues
-    );
-    this.formFields = vanJsfFields;
-    this.formValues = formValues;
+    this.theme = opts.theme;
+    this.texts = opts.texts;
+    this.layout = opts.layout;
+    this.widgets = opts.widgets;
+    this.idPrefix = opts.idPrefix;
+    this.isValid = opts.isValid;
+    this.initialValues = clone(config.initialValues ?? {});
+    const headless = createHeadlessForm(normalizeSchema(schema) as JSONSchemaObjectType, {
+      // Infer the input type from the schema (boolean → checkbox, format email → email...)
+      // unless the caller asks json-schema-form to insist on x-jsf-presentation.inputType.
+      strictInputType: false,
+      ...config,
+      initialValues: clone(this.initialValues),
+    }) as HeadlessFormOutput & { isError?: boolean; error?: unknown };
+    // json-schema-form only logs a broken schema and returns an empty form: fail loudly instead.
+    if (headless.isError) {
+      throw new Error(`vanjs-jsf: invalid JSON Schema: ${String(headless.error)}`, { cause: headless.error });
+    }
+    this.headlessForm = headless;
+    this.load(this.initialValues);
+  }
+
+  /** Values of the visible fields, nested as the schema is. */
+  get formValues(): Record<string, unknown> {
+    return this.getValues();
+  }
+
+  // --- FieldHost -----------------------------------------------------------
+
+  layoutClass(field: VanJsfField): string {
+    return this.layout[field.path.join(".")] || this.layout[field.name] || "";
+  }
+
+  widget(key: string): Widget | undefined {
+    return this.widgets[key] ?? builtinWidgets[key];
+  }
+
+  getValue(path: readonly string[]): unknown {
+    return getIn(this.values, path);
+  }
+
+  setValue(field: VanJsfField, value: unknown): void {
+    setIn(this.values, field.path, value);
+    this.refresh();
+  }
+
+  setMeta(field: VanJsfField, key: string, value: unknown): void {
+    setIn(this.values, [...field.path.slice(0, -1), `${field.name}__${key}`], value);
+  }
+
+  buildFields(defs: JsfField[], parentPath: string[]): VanJsfField[] {
+    return defs.map((def) => {
+      const field = new VanJsfField(def, [...parentPath, def.name], this);
+      if (def.inputType === "fieldset" && Array.isArray(def.fields)) {
+        field.children = this.buildFields(def.fields, field.path);
+      }
+      return field;
+    });
   }
 
   /**
-   * Generates fields and their initial values from a headless JSON Schema Form (JSF).
-   * This method processes the fields provided by the headless form, maps them to `VanJsfField` instances,
-   * and initializes the corresponding form values.
-   *
-   * @param headlessForm - The output of the `createHeadlessForm` function, containing metadata and configuration for the form fields.
-   * @param initialValues - A record object where the keys represent field names, and the values are the initial values for the fields.
-   *
-   * @returns An object containing:
-   *  - `vanJsfFields`: An array of `VanJsfField` instances representing the fields in the form.
-   *  - `formValues`: A record object mapping field names to their respective initial values.
-   *
-   * @remarks
-   * - **Field Sets**: The method currently does not support field sets recursively. This needs to be implemented as part of future enhancements.
-   * - **Default Values**:
-   *   - The default values are determined based on the following precedence:
-   *     1. Value in `initialValues`.
-   *     2. The `field.default` property.
-   *     3. An empty string (`""`) if neither is present.
-   *   - Note: The `field.default` property is not clearly documented in the JSF API. The documentation mentions `defaultValue` instead, but this is not observed in practice.
-   *
-   * @example
-   * const { vanJsfFields, formValues } = getFieldsFromJsf(headlessForm, initialValues);
-   * console.log(vanJsfFields); // Array of VanJsfField instances
-   * console.log(formValues);   // Record of field names and their initial values
+   * Validates the current values and pushes the outcome to every field (visibility, error) and
+   * to the caller (`isValid`, `config.formValues`). Reads no reactive state, so it is safe to
+   * call from inside a VanJS binding.
    */
-  getFieldsAndValuesFromJsf(
-    headlessForm: HeadlessFormOutput,
-    initialValues: Record<string, any>
-  ): { vanJsfFields: VanJsfField[]; formValues: Record<string, any> } {
-    const fields: Fields = headlessForm.fields;
-    const formValues: Record<string, any> = {};
-    const vanJsfFields: VanJsfField[] = this.processFields(fields, initialValues, formValues);
-
-    return { vanJsfFields, formValues };
+  refresh(): boolean {
+    // handleValidation writes null over hidden fields of the object it gets: give it a copy, so
+    // a field that is hidden and shown again keeps what the user typed.
+    const { formErrors } = this.headlessForm.handleValidation(clone(this.values));
+    let valid = !formErrors;
+    this.visit((field, shown) => {
+      field.visible.val = field.def.isVisible ?? true;
+      const err = getIn(formErrors, field.path);
+      field.validationError = typeof err === "string" ? err : "";
+      if (shown && field.widgetError) valid = false;
+      field.showError(this.submitted);
+    });
+    if (this.isValid) this.isValid.val = valid;
+    this.config.formValues = this.getValues();
+    return valid;
   }
 
-  handleFieldChange(field: VanJsfField, value: MultiType) {
-    this.formValues[field.name] = value;
-    // For file fields, also store file metadata
-    if (field.inputType === "file") {
-      this.formValues[field.name + "__fileName"] = field.fileNameValue;
-      this.formValues[field.name + "__fileSize"] = field.fileSizeValue;
-      this.formValues[field.name + "__fileType"] = field.fileTypeValue;
-    }
-    this.config.formValues = this.formValues
-    const { formErrors } = this.headlessForm.handleValidation(this.formValues);
-    let extraError = false;
-    this.formFields.forEach((f) => {
-      f.isVisible = f.field.isVisible as boolean;
-      f.error = formErrors?.[f.name] ?? "";
-      if (f.field.error) {
-        extraError = true
+  // --- values --------------------------------------------------------------
+
+  getValues(): Record<string, unknown> {
+    const out = clone(this.values);
+    this.visit((field, shown) => {
+      if (shown) return;
+      setIn(out, field.path, undefined);
+      if (field.inputType === "file") {
+        for (const key of FILE_META) setIn(out, [...field.path.slice(0, -1), `${field.name}__${key}`], undefined);
       }
     });
-    if (this.isValid) {
-      if (formErrors || extraError) {
-        this.isValid.val = false
-      } else {
-        this.isValid.val = true
-      }
-    }
-
+    return out;
   }
-  processFields(fields: any[], initialValues: any, formValues: any, parentPath: string = ""): VanJsfField[] {
-    return fields.map((field) => {
-      // Construct the full path for the field
 
-      const fieldPath: string = parentPath ? `${parentPath}.${field.name}` : field.name;
-      // Determine the initial value for the field
-      const initVal = initialValues[fieldPath] || field.default || "";
-      // Store the initial value in the form values map
-      formValues[fieldPath] = initVal;
-
-      // Check if the field has nested fields and process them recursively
-      if (field.fields && field.fields.length > 0) {
-        field.fields = this.processFields(field.fields, initialValues, formValues, fieldPath);
+  /** Calls `fn` on every field with whether it and all its ancestors are visible. */
+  private visit(fn: (field: VanJsfField, shown: boolean) => void): void {
+    const walk = (fields: VanJsfField[], parentShown: boolean) => {
+      for (const f of fields) {
+        const shown = parentShown && (f.def.isVisible ?? true);
+        fn(f, shown);
+        walk(f.children, shown);
+        for (const item of f.items) walk(item, shown);
       }
+    };
+    walk(this.fields, true);
+  }
 
-      // Create and return a new VanJsfField instance for this field
-      const fieldLayout = this.layout[fieldPath] || this.layout[field.name] || "";
-      return new VanJsfField(field, initVal, this.handleFieldChange, this.theme, fieldLayout);
-    });
+  private load(initial: Record<string, unknown>): void {
+    this.values = {};
+    this.submitted = false;
+    this.fields = this.buildFields(this.headlessForm.fields as JsfField[], []);
+    this.initValues(this.fields, initial);
+    this.refresh();
+  }
+
+  private initValues(fields: VanJsfField[], initial: Record<string, unknown>): void {
+    for (const f of fields) {
+      if (f.inputType === "fieldset") {
+        this.initValues(f.children, initial);
+        continue;
+      }
+      const v = this.initialValueOf(f, initial);
+      if (v !== undefined) setIn(this.values, f.path, v);
+    }
+  }
+
+  /**
+   * Initial value of a field: `initialValues` (nested, or by dotted path), else the schema
+   * default. Falsy values (0, false, "") are kept. Controls that always display a value
+   * (checkbox, slider, colour) start with the value they display.
+   */
+  private initialValueOf(f: VanJsfField, initial: Record<string, unknown>): unknown {
+    const d = f.def;
+    let v = getIn(initial, f.path);
+    if (v === undefined || v === null) v = initial[f.path.join(".")];
+    if (v === undefined || v === null) v = d.default;
+    const key = f.widgetKey;
+    if (key === "array" || key === "group-array" || key === "multiselect") {
+      const items = Array.isArray(v) ? clone(v) : [];
+      if (key !== "multiselect") {
+        const { min } = arrayBounds(d);
+        while (items.length < min) items.push(key === "array" ? blankItem(itemTypeOf(d)) : blankGroupItem(d));
+      }
+      return items;
+    }
+    if (v !== undefined && v !== null) return v;
+    if (key === "checkbox" && d.jsonType === "boolean") return false;
+    if (key === "range") return typeof d.minimum === "number" ? d.minimum : 0;
+    if (key === "color") return "#000000";
+    return undefined;
+  }
+
+  // --- rendering & public handle -------------------------------------------
+
+  render(): Element[] {
+    this.nodes = this.fields.map((f) => f.render());
+    return this.nodes;
+  }
+
+  submit(): boolean {
+    this.submitted = true;
+    return this.refresh();
+  }
+
+  private reload(initial: Record<string, unknown>): void {
+    const old = this.nodes;
+    this.load(clone(initial));
+    const fresh = this.render();
+    if (old.length) {
+      old[0].before(...fresh);
+      old.forEach((n) => n.remove());
+    }
+  }
+
+  handle(): JsfFormHandle {
+    return {
+      getValues: () => this.getValues(),
+      setValues: (values) => this.reload(values),
+      reset: () => this.reload(this.initialValues),
+      validate: () => this.submit(),
+    };
   }
 }
-export function jsform(
-  attributes: Record<string, any>,
-  ...children: any[]
-): HTMLFormElement {
-  if (!attributes.schema) {
+
+export function jsform(attributes: JsformAttributes, ...children: ChildDom[]): JsfFormElement {
+  const { schema, config, isValid, theme, layout, widgets, texts, idPrefix, onsubmit, onchange, ...formAttrs } =
+    attributes;
+  if (!schema) {
     throw new Error("JSON Schema is required");
   }
-  const config = attributes.config ?? { initialValues: {}, formValues: {} };
-  if (!config.initialValues) config.initialValues = {};
-  if (!config.formValues) config.formValues = {};
-  const isValid = attributes.isValid;
-  const theme: JsfTheme = attributes.theme ?? {};
-  const layout: JsfLayout = attributes.layout ?? {};
-  const vanJsfForm: VanJsfForm = new VanJsfForm(attributes.schema, config, isValid, theme, layout);
-  const fields: Element[] = vanJsfForm.formFields.map((field: VanJsfField) =>
-    field.render()
-  );
-  const childrenWithFields = [...fields, ...children]; // Concatenate fields with other children
-  const originalOnSubmit = attributes.onsubmit;
-  const handleSubmit = (e: Event) => {
-    e.preventDefault();
-    config.formValues = vanJsfForm.formValues;
-    if (originalOnSubmit) originalOnSubmit(e);
-  };
-  const originalOnChange = attributes.onchange;
-  const handleChange = (e: Event) => {
-    e.preventDefault();
-    config.formValues = vanJsfForm.formValues;
-    if (originalOnChange) originalOnChange(vanJsfForm, e);
-  };
-  attributes.onsubmit = handleSubmit;
-  attributes.onchange = handleChange;
-  return form(attributes, ...childrenWithFields);
+  const cfg: JsfConfig = config ?? {};
+  cfg.initialValues ??= {};
+  const vanJsfForm = new VanJsfForm(schema, cfg, {
+    isValid,
+    theme: theme ?? {},
+    layout: layout ?? {},
+    widgets: widgets ?? {},
+    texts: { ...defaultTexts, ...texts },
+    idPrefix: idPrefix ?? `jsf${++formSeq}`,
+  });
+  const el = form(
+    {
+      // Validation is json-schema-form's; native constraints (min, maxLength...) are only hints,
+      // and a hidden required control must not block the submit.
+      noValidate: true,
+      ...(formAttrs as Record<string, never>),
+      onsubmit: (e: SubmitEvent) => {
+        e.preventDefault();
+        vanJsfForm.submit();
+        onsubmit?.(e);
+      },
+      ...(onchange ? { onchange: (e: Event) => onchange(vanJsfForm, e) } : {}),
+    },
+    ...vanJsfForm.render(),
+    ...children,
+  ) as JsfFormElement;
+  el.jsf = vanJsfForm.handle();
+  return el;
 }
