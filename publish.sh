@@ -1,4 +1,5 @@
 #!/bin/bash
+# Manual fallback: releases normally publish from CI when a vX.Y.Z tag is pushed (release.yml).
 if [ -z "$1" ]; then
   echo "Usage: ./publish.sh <otp>"
   exit 1

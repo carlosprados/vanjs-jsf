@@ -32,7 +32,7 @@ npm run test:pack # Pack the tarball and import it with plain Node ESM (scripts/
 - **Node-compatible ESM**: `module`/`moduleResolution` are `NodeNext`, so every relative import carries `.js` (TS enforces it). `npm run test:pack` (also in CI) packs the tarball and imports it with plain Node — v0.6.0 shipped extensionless imports and failed in Node.
 - **json-schema-form 1.x** (TypeScript rewrite, ESM only, no yup/lodash). It replaces nested field objects on every validation (top-level ones are kept): `VanJsfForm.rebind()` re-points nested `VanJsfField.def`s. It rejects values under a `false` schema, so `refresh()` validates `getValues()` (hidden fields stripped) and repeats until the hidden set settles. It does not expose per-item visibility in group-arrays: `itemForms` runs one headless form over the item schema per group-array.
 - **No bundler**: the package ships unbundled per-module ESM — consumers bundle it themselves. `lib/main.ts` is the demo (served by vite in dev) and is excluded from the package via tsconfig.
-- **publish.sh**: removes dist/, runs `npm run build`, then `npm publish --access public`.
+- **Release**: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks tag = package.json version, runs lint/test/build/test:pack and publishes via npm trusted publishing (OIDC, provenance, no token). `publish.sh <otp>` is the manual fallback.
 - **npm package**: https://www.npmjs.com/package/vanjs-jsf
 
 ## Architecture
@@ -46,7 +46,8 @@ lib/VanJsfField.ts    → VanJsfField: one field's state (visible, error, touche
 lib/widgets/          → Built-in widgets: basic (text-like, number, range, textarea, hidden), choice (select,
                         radio, checkbox, multiselect), date, code, file, array (scalar list, group-array), index (registry + fieldset)
 lib/types.ts          → JsfField, Widget, WidgetContext, JsfFormHandle
-lib/values.ts         → getIn/setIn/clone over the nested values
+lib/values.ts         → getIn/setIn/clone/deepEqual over the nested values
+lib/util.ts           → compact, fieldOptions, lookupByPath (path > path with * > name) for layout/validators/optionSources
 lib/theme.ts          → JsfTheme, JsfLayout, JsfTexts
 lib/main.ts           → Demo with every field type (not part of the published package)
 tests/                → vitest + happy-dom
@@ -73,4 +74,6 @@ Fields use `x-jsf-presentation` for UI hints (`inputType`, `widget`, `placeholde
 - All UI reactivity through VanJS `van.state()` and `van.derive()` — no other state management
 - `refresh()` reads no reactive state: it runs inside the group-array binding
 - List widgets re-render rows only on add/remove (a `version` state), never while typing
+- Choice widgets rebuild their control inside a binding on `ctx.options`/`ctx.optionsStatus` (option sources), reading the value untracked with `ctx.getValue()`
+- `refresh()` also runs custom validators (visible fields without a schema error), starts option loads (`VanJsfField.syncOptions`, keyed by the `optionsDependsOn` values), updates `isDirty` and opens collapsible fieldsets holding an error after a submit; it warns if the hidden set does not settle in `MAX_PASSES`
 - `jsf-defaults.css` is built on CSS variables on `.jsf-form` (class added to every form), light by default, dark via `prefers-color-scheme`, `.dark` or `[data-theme=dark]`

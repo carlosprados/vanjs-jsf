@@ -16,6 +16,8 @@ This library provides a robust and flexible solution for dynamically generating 
 - [x] **TypeScript-first Approach**: Enjoy strong typing and enhanced developer experience with TypeScript.
 - [x] **Validation Support**: Easily integrate JSON Schema-based validation for seamless user input handling.
 - [x] **Extensible Architecture**: Register your own widgets, or replace the built-in ones, with the `widgets` option.
+- [x] **Options from an API**: selects fed by async loaders, reloaded when the fields they depend on change.
+- [x] **Custom validators, dirty tracking, collapsible groups and dark mode.**
 
 ### Available components
 
@@ -29,14 +31,14 @@ The input type comes from `x-jsf-presentation.inputType` or, when absent, is inf
 | `number` | `<input type="number">` with `min`/`max`/`step` (`step=1` for `integer`) | number |
 | `range` | slider plus its current value (starts at `default` or `minimum`) | number |
 | `textarea` | `<textarea>` (`rows`, `columns`) | string |
-| `select` | `<select>` with an empty first option (`placeholder` is its text); also a string with `enum` | the option's `const`, numbers kept as numbers |
+| `select` | `<select>` with an empty first option (`placeholder` is its text); also a string with `enum`, or any field with an [option source](#options-from-an-api) | the option's `const`, numbers kept as numbers |
 | `radio` | radio group | the option's `const` |
 | `checkbox` | checkbox; `variant: "switch"` renders a toggle | `true`/`false` for booleans, the `const` otherwise |
 | `date` | native `<input type="date">`; `picker: "pikaday"` uses Pikaday | `YYYY-MM-DD` |
 | `code` | CodeMirror with JSON/JavaScript/TypeScript linting | string |
 | `file` | drag & drop zone (see below) | file content |
 | `hidden` | `<input type="hidden">` | the value as given |
-| `fieldset` | `<fieldset>` with its sub-fields | nested object |
+| `fieldset` | `<fieldset>` with its sub-fields; `collapsible: true` makes it a `<details>` ([below](#collapsible-fieldsets)) | nested object |
 | multi-select (array with `items.anyOf` or `items.enum`) | one checkbox per option | array of the chosen values |
 | array of scalars | editable list with add/remove, honours `minItems`/`maxItems` | array |
 | `group-array` (array of objects) | one fieldset per item with add/remove; `if/then/else` in the item schema applies to each item on its own | array of objects |
@@ -173,7 +175,7 @@ jsform({ schema, class: theme });            // → <form class="jsf-form dark">
 document.documentElement.dataset.theme = "dark"; // or for the whole page
 ```
 
-The form always gets the class `jsf-form`, which also sets `color-scheme` so native controls (date pickers, checkboxes, scrollbars) follow. Every colour is a CSS variable you can override on `.jsf-form`: `--jsf-fg`, `--jsf-muted`, `--jsf-bg`, `--jsf-surface`, `--jsf-border`, `--jsf-hover`, `--jsf-accent`, `--jsf-accent-bg`, `--jsf-error`, `--jsf-switch-off`, `--jsf-radius`. The `code` field keeps its dark (Dracula) editor in both modes.
+The palette is written with CSS `light-dark()` (Chrome 123, Firefox 120, Safari 17.5 and later); older browsers get the light palette. The form always gets the class `jsf-form`, which also sets `color-scheme` so native controls (date pickers, checkboxes, scrollbars) follow. Every colour is a CSS variable you can override on `.jsf-form`: `--jsf-fg`, `--jsf-muted`, `--jsf-bg`, `--jsf-surface`, `--jsf-border`, `--jsf-hover`, `--jsf-accent`, `--jsf-accent-bg`, `--jsf-error`, `--jsf-switch-off`, `--jsf-radius`. The `code` field keeps its dark (Dracula) editor in both modes.
 
 ## Form handle
 
@@ -185,9 +187,74 @@ formEl.jsf.getValues();            // values of the visible fields
 formEl.jsf.setValues({ a: "x" });  // replace the values and re-render
 formEl.jsf.reset();                // back to initialValues
 formEl.jsf.validate();             // show every error, return validity
+formEl.jsf.isDirty();              // values differ from the initial ones?
+formEl.jsf.markPristine();         // current values become the baseline (after saving)
+formEl.jsf.reloadOptions();        // run every option source again
 ```
 
 The form is rendered with `novalidate`: validation is json-schema-form's, and native constraints such as `max` or `maxLength` only act as input hints.
+
+## Options from an API
+
+A choice field can take its options from a loader instead of the schema: name it with `x-jsf-presentation.optionsSource` and pass the loader in `optionSources`. A field with a source renders a `<select>` (a multi-select for an array, radios with `inputType: "radio"`), disabled with a "Loading..." option while the loader runs.
+
+```typescript
+jsform({
+  schema: {
+    type: "object",
+    properties: {
+      connection: { type: "string", title: "Connection", "x-jsf-presentation": { optionsSource: "connections" } },
+      table: {
+        type: "string", title: "Table",
+        "x-jsf-presentation": { optionsSource: "tables", optionsDependsOn: ["connection"] },
+      },
+    },
+  },
+  optionSources: {
+    connections: async ({ signal }) =>
+      (await (await fetch("/api/connections", { signal })).json()).map((c) => ({ label: c.name, value: c.id })),
+    tables: async ({ deps, signal }) =>
+      deps.connection ? (await fetch(`/api/connections/${deps.connection}/tables`, { signal })).json() : [],
+  },
+});
+```
+
+- A loader receives `{ field, path, values, deps, signal }` and returns `Option[]` (`{ label, value, description?, disabled? }`) or a promise of them.
+- **`optionsDependsOn`** lists dotted paths, relative to the object that holds the field (so inside a group-array item they name that item's fields). The loader runs again whenever one of them changes; `deps` carries their values. A load still running is aborted (`signal`) and its result ignored.
+- **The loader must return the full list.** A stored value the new options do not include is dropped: change the connection, and the table chosen for the old one goes away instead of being submitted.
+- A rejected loader shows "Could not load the options" under the field (`texts.optionsError`) without blocking the form; `jsf.reloadOptions()` retries.
+- A loader runs when its field becomes visible, not while it is hidden. A field that names a source the form was not given renders as declared and logs a warning.
+- Without `optionsSource`, a loader is looked up like `validators`: by dotted path, path with `*`, or name. Options are a UI aid: to reject other values, keep an `enum` in the schema or add a validator.
+
+## Custom validators
+
+`validators` adds synchronous checks that JSON Schema cannot express. A validator returns the error message, or nothing:
+
+```typescript
+jsform({
+  schema,
+  validators: {
+    confirm: (value, { values }) => (value !== values.password ? "Passwords differ" : undefined),
+    "people.*.email": (value) => (String(value ?? "").endsWith("@example.com") ? undefined : "Use your work email"),
+  },
+});
+```
+
+Keys are looked up most specific first: the dotted path (`people.0.email`), the path with list indexes as `*` (`people.*.email`), the field name. A validator runs only on visible fields that pass the schema's own validation, and its error counts for `isValid` and shows like any other. A validator on a fieldset or a group-array receives the whole object or array.
+
+## Unsaved changes
+
+Pass `isDirty` (a `State<boolean>`) to know whether the values differ from the initial ones; `jsf.isDirty()` answers the same. After saving, `jsf.markPristine()` makes the current values the baseline. `setValues()` and `reset()` also start a new baseline.
+
+```typescript
+const isDirty = van.state(false);
+const formEl = jsform({ schema, config, isDirty });
+window.onbeforeunload = (e) => { if (isDirty.val) e.preventDefault(); };
+```
+
+## Collapsible fieldsets
+
+An object with `"x-jsf-presentation": { "collapsible": true }` renders as a `<details>` whose `<summary>` is the title; `"collapsed": true` starts it closed. A submit that fails on a field inside opens it, so no error stays out of sight. It takes the `fieldset` and `legend` theme classes, plus `jsf-collapsible`.
 
 ## Custom widgets
 
@@ -351,7 +418,7 @@ const formEl = jsform({
 
 ## Layout
 
-The `layout` attribute lets you assign extra CSS classes to specific field containers by name, without modifying the JSON Schema. This is useful for controlling column spans in CSS grid layouts.
+The `layout` attribute lets you assign extra CSS classes to specific field containers, without modifying the JSON Schema. Keys are a dotted path, a path with `*` for list indexes (`people.*.name`), or a field name. This is useful for controlling column spans in CSS grid layouts.
 
 ```typescript
 import { jsform, JsfTheme, JsfLayout } from "vanjs-jsf";
@@ -452,6 +519,13 @@ npm run test:pack    # Pack and import the package with plain Node ESM
 npm run lint:fix     # Run ESLint with auto-fix
 ```
 
+## Upgrading from 0.7
+
+- A field whose name matches an `optionSources` key renders as a select: name your loaders after the field only when you mean it, or use `optionsSource`.
+- `layout` keys also match the path with `*` for list indexes (`people.*.name`).
+- `jsf-defaults.css` uses `light-dark()`; browsers older than 2024 get the light palette only.
+- `WidgetContext` gains `options`, `optionsStatus` and `expanded`. A custom choice widget should read `ctx.options.val` (instead of `ctx.field.options`) to work with option sources.
+
 ## Upgrading from 0.6
 
 - json-schema-form 1.x replaces 0.12. Schemas keep working; validation messages may be worded differently.
@@ -472,14 +546,18 @@ npm run lint:fix     # Run ESLint with auto-fix
 
 ## Publishing
 
-1. Update the version in `package.json`
-2. Run the publish script with your npm OTP:
+Releases publish from GitHub Actions (`.github/workflows/release.yml`) through npm trusted publishing: no token is stored, and the package carries a provenance statement.
+
+1. Update the version in `package.json` (and `npm install --package-lock-only`).
+2. Merge to `main`, tag it and push the tag:
 
 ```bash
-./publish.sh <otp>
+git tag -a v0.8.0 -m "v0.8.0" && git push origin v0.8.0
 ```
 
-This cleans `dist/`, compiles `lib/` to ESM + type declarations (and copies `jsf-defaults.css`) via `npm run build`, then publishes to npm.
+The workflow checks that the tag matches `package.json`, runs lint, tests, build and `test:pack`, then publishes. It needs, once, a trusted publisher on npmjs.com (package settings → Trusted Publisher → GitHub Actions: `carlosprados/vanjs-jsf`, workflow `release.yml`).
+
+`./publish.sh <otp>` remains as a manual fallback: it rebuilds `dist/` and publishes with your npm session and OTP.
 
 The package is available at: https://www.npmjs.com/package/vanjs-jsf
 

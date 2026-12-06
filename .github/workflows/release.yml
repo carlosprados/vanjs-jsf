@@ -1,0 +1,39 @@
+name: Release
+
+# Publishes to npm when a vX.Y.Z tag is pushed, through npm trusted publishing (OIDC): no token
+# is stored anywhere, and npm attaches a provenance statement linking the tarball to this run.
+# One-time setup on npmjs.com: package vanjs-jsf → Settings → Trusted Publisher → GitHub
+# Actions, repository carlosprados/vanjs-jsf, workflow release.yml.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Trusted publishing needs npm >= 11.5.1, which Node 24 ships.
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:pack
+      - run: npm publish --access public

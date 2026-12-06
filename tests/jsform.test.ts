@@ -1,35 +1,9 @@
 import { describe, expect, it } from "vitest";
 import van from "vanjs-core";
 import { jsform, type JsfConfig, type Widget } from "../lib/index";
+import { choose, field, mount, settle, submit, type } from "./helpers";
 
 const { input } = van.tags;
-
-/** VanJS applies reactive updates asynchronously. */
-const settle = () => new Promise((r) => setTimeout(r, 20));
-
-const mount = (schema: object, extra: Record<string, unknown> = {}) => {
-  const config: JsfConfig = (extra.config as JsfConfig) ?? { initialValues: {} };
-  const isValid = van.state<boolean | undefined>(undefined);
-  const el = jsform({ schema, config, isValid: isValid as never, ...extra });
-  document.body.replaceChildren(el);
-  return { el, config, isValid };
-};
-
-const field = (el: HTMLElement, name: string) =>
-  el.querySelector(`[name="${name}"]`) as HTMLInputElement & HTMLSelectElement & HTMLTextAreaElement;
-
-const type = (target: HTMLInputElement | HTMLTextAreaElement, value: string) => {
-  target.value = value;
-  target.dispatchEvent(new Event("input", { bubbles: true }));
-};
-
-const choose = (target: HTMLSelectElement | HTMLInputElement, value?: string | boolean) => {
-  if (typeof value === "boolean") (target as HTMLInputElement).checked = value;
-  else if (value !== undefined) target.value = value;
-  target.dispatchEvent(new Event("change", { bubbles: true }));
-};
-
-const submit = (el: HTMLFormElement) => el.dispatchEvent(new Event("submit", { cancelable: true }));
 
 describe("nested fieldsets", () => {
   const schema = {
