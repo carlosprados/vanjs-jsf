@@ -14,6 +14,10 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    ignore:
+      # typescript-eslint pins a TypeScript range; a new major waits until it supports it.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       dev:
         dependency-type: development
