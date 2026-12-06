@@ -1,11 +1,11 @@
 import van from "vanjs-core";
 import type { Option, Widget, WidgetContext } from "../types.js";
 import { resolve } from "../theme.js";
-import { compact, optionLookup } from "../util.js";
+import { compact, fieldOptions, optionLookup } from "../util.js";
 
 const { div, input, label, option, select, small, span } = van.tags;
 
-const optionsOf = (ctx: WidgetContext): Option[] => ctx.field.options ?? [];
+const optionsOf = (ctx: WidgetContext): Option[] => fieldOptions(ctx.field);
 
 /** readOnly has no effect on selects, radios or checkboxes: they are disabled instead. */
 const isLocked = (ctx: WidgetContext) => Boolean(ctx.field.readOnly || ctx.field.disabled);

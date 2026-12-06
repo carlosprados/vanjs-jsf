@@ -5,13 +5,16 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>JSF-VanJS</title>
         <style>
-            body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 0 auto; padding: 16px; }
+            :root { color-scheme: light; --page-bg: #fff; --page-fg: #1f2328; --pre-bg: #f6f8fa; }
+            :root[data-theme="dark"] { color-scheme: dark; --page-bg: #0d1117; --page-fg: #e6edf3; --pre-bg: #161b22; }
+            body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 0 auto; padding: 16px; background: var(--page-bg); color: var(--page-fg); }
+            #theme-toggle { float: right; }
             .demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
-            .demo-grid pre { background: #f6f6f6; padding: 8px; position: sticky; top: 8px; max-height: 80vh; overflow: auto; }
+            .demo-grid pre { background: var(--pre-bg); padding: 8px; position: sticky; top: 8px; max-height: 80vh; overflow: auto; }
             form > div { margin-bottom: 14px; }
             form label:not(.jsf-checkbox-label) { display: block; font-weight: 600; margin-bottom: 2px; }
             form input:not([type=checkbox]):not([type=radio]):not([type=range]), form select, form textarea { width: 100%; box-sizing: border-box; }
-            form p { color: #c0392b; margin: 2px 0 0; font-size: 0.9em; min-height: 0; }
+            form p { color: var(--jsf-error); margin: 2px 0 0; font-size: 0.9em; min-height: 0; }
         </style>
     </head>
     <body>

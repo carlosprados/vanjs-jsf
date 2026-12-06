@@ -1,7 +1,7 @@
 import van from "vanjs-core";
 import type { JsfField, Widget, WidgetContext } from "./types.js";
 import { JsfTheme, JsfTexts, resolve } from "./theme.js";
-import { compact } from "./util.js";
+import { compact, fieldOptions } from "./util.js";
 
 const { div, label, p, span } = van.tags;
 
@@ -24,7 +24,8 @@ export interface FieldHost {
 const NON_ARRAY_TYPES = new Set(["file", "code", "group-array"]);
 
 export class VanJsfField {
-  readonly def: JsfField;
+  /** Replaced after each validation for nested fields (see VanJsfForm.rebind). */
+  def: JsfField;
   readonly path: string[];
   readonly id: string;
   readonly visible;
@@ -35,6 +36,8 @@ export class VanJsfField {
   /** group-array: sub-fields of each item, rebuilt whenever items are added or removed. */
   items: VanJsfField[][] = [];
   touched = false;
+  /** group-array item sub-field: visibility from its item's own conditions. */
+  itemVisible: boolean | undefined;
   validationError = "";
   widgetError = "";
   private readonly host: FieldHost;
@@ -45,6 +48,10 @@ export class VanJsfField {
     this.host = host;
     this.id = `${host.idPrefix}-${path.join("-")}`;
     this.visible = van.state(def.isVisible ?? true);
+  }
+
+  get selfVisible(): boolean {
+    return this.itemVisible ?? this.def.isVisible ?? true;
   }
 
   get name(): string {
@@ -60,11 +67,14 @@ export class VanJsfField {
     const d = this.def;
     if (typeof d.widget === "string") return d.widget;
     if (d.inputType === "group-array") return "group-array";
+    const hasOptions = fieldOptions(d).length > 0;
     // json-schema-form reports arrays as a "select"; with options that is a multi-select,
     // without them a repeatable list of scalars.
     if (d.jsonType === "array" && !NON_ARRAY_TYPES.has(d.inputType)) {
-      return d.options?.length ? "multiselect" : "array";
+      return hasOptions ? "multiselect" : "array";
     }
+    // A string with `enum` comes as "text" with options: a fixed list is a select.
+    if (d.inputType === "text" && hasOptions) return "select";
     return d.inputType;
   }
 

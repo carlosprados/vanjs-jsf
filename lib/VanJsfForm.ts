@@ -1,12 +1,6 @@
 import van, { ChildDom, State } from "vanjs-core";
-import * as jsfModule from "@remoteoss/json-schema-form";
-import type { HeadlessFormOutput, JSONSchemaObjectType } from "@remoteoss/json-schema-form";
-
-// json-schema-form declares no `exports`: bundlers take its ESM build (named exports), Node takes
-// its CommonJS build, whose names Node cannot detect, so they only arrive under `default`. The
-// lookup goes through a function so bundlers see no static `.default` access to warn about.
-const interop = <T>(mod: T): T => (mod as { default?: T }).default ?? mod;
-const { createHeadlessForm } = interop(jsfModule);
+import { createHeadlessForm } from "@remoteoss/json-schema-form";
+import type { CreateHeadlessFormOptions, FormResult } from "@remoteoss/json-schema-form";
 
 import { VanJsfField, FieldHost } from "./VanJsfField.js";
 import type { JsfField, JsfFormElement, JsfFormHandle, JsfWidgets, Widget } from "./types.js";
@@ -14,7 +8,23 @@ import { JsfTheme, JsfLayout, JsfTexts, defaultTexts } from "./theme.js";
 import { builtinWidgets } from "./widgets/index.js";
 import { arrayBounds, blankGroupItem, blankItem, itemTypeOf } from "./widgets/array.js";
 import { clone, getIn, setIn } from "./values.js";
-import { normalizeSchema } from "./schema.js";
+
+type HeadlessSchema = Parameters<typeof createHeadlessForm>[0];
+type HeadlessValues = Parameters<FormResult["handleValidation"]>[0];
+
+/** createHeadlessForm, turning whatever json-schema-form throws into an error that names us. */
+function headlessForm(schema: object, options: CreateHeadlessFormOptions): FormResult {
+  let result: FormResult;
+  try {
+    result = createHeadlessForm(schema as HeadlessSchema, options);
+  } catch (error) {
+    throw new Error(`vanjs-jsf: json-schema-form rejected the schema: ${(error as Error).message}`, { cause: error });
+  }
+  if (result.isError) {
+    throw new Error(`vanjs-jsf: json-schema-form rejected the schema: ${result.error}`);
+  }
+  return result;
+}
 
 const { form } = van.tags;
 
@@ -56,7 +66,7 @@ interface FormOptions {
 }
 
 export class VanJsfForm implements FieldHost {
-  readonly headlessForm: HeadlessFormOutput;
+  readonly headlessForm: FormResult;
   readonly config: JsfConfig;
   readonly theme: JsfTheme;
   readonly texts: JsfTexts;
@@ -70,6 +80,8 @@ export class VanJsfForm implements FieldHost {
   fields: VanJsfField[] = [];
   private nodes: Element[] = [];
   private submitted = false;
+  /** One headless form per group-array, over its item schema: gives each item its own visibility. */
+  private itemForms = new Map<string, FormResult | null>();
 
   constructor(schema: object, config: JsfConfig, opts: FormOptions) {
     this.config = config;
@@ -80,18 +92,13 @@ export class VanJsfForm implements FieldHost {
     this.idPrefix = opts.idPrefix;
     this.isValid = opts.isValid;
     this.initialValues = clone(config.initialValues ?? {});
-    const headless = createHeadlessForm(normalizeSchema(schema) as JSONSchemaObjectType, {
+    this.headlessForm = headlessForm(schema, {
       // Infer the input type from the schema (boolean → checkbox, format email → email...)
       // unless the caller asks json-schema-form to insist on x-jsf-presentation.inputType.
       strictInputType: false,
       ...config,
-      initialValues: clone(this.initialValues),
-    }) as HeadlessFormOutput & { isError?: boolean; error?: unknown };
-    // json-schema-form only logs a broken schema and returns an empty form: fail loudly instead.
-    if (headless.isError) {
-      throw new Error(`vanjs-jsf: invalid JSON Schema: ${String(headless.error)}`, { cause: headless.error });
-    }
-    this.headlessForm = headless;
+      initialValues: clone(this.initialValues) as HeadlessValues,
+    });
     this.load(this.initialValues);
   }
 
@@ -139,12 +146,23 @@ export class VanJsfForm implements FieldHost {
    * call from inside a VanJS binding.
    */
   refresh(): boolean {
-    // handleValidation writes null over hidden fields of the object it gets: give it a copy, so
-    // a field that is hidden and shown again keeps what the user typed.
-    const { formErrors } = this.headlessForm.handleValidation(clone(this.values));
+    // What a hidden field holds stays in `values`, so it comes back if the field is shown again,
+    // but it is not validated: json-schema-form rejects a value under a `false` schema ("Not
+    // allowed"). Visibility is itself an outcome of validation, so validate again until the set
+    // of hidden fields stops changing.
+    let formErrors: unknown;
+    let hidden = this.hiddenSignature();
+    for (let pass = 0; pass < 4; pass++) {
+      ({ formErrors } = this.headlessForm.handleValidation(this.getValues() as HeadlessValues));
+      this.rebind();
+      this.updateItemVisibility();
+      const now = this.hiddenSignature();
+      if (now === hidden) break;
+      hidden = now;
+    }
     let valid = !formErrors;
     this.visit((field, shown) => {
-      field.visible.val = field.def.isVisible ?? true;
+      field.visible.val = field.selfVisible;
       const err = getIn(formErrors, field.path);
       field.validationError = typeof err === "string" ? err : "";
       if (shown && field.widgetError) valid = false;
@@ -169,11 +187,62 @@ export class VanJsfForm implements FieldHost {
     return out;
   }
 
+  private hiddenSignature(): string {
+    const hidden: string[] = [];
+    this.visit((field, shown) => { if (!shown) hidden.push(field.path.join(".")); });
+    return hidden.join("|");
+  }
+
+  /**
+   * json-schema-form keeps top-level field objects across validations but replaces nested ones:
+   * point every nested field at the current object, which carries the current visibility.
+   */
+  private rebind(): void {
+    const sync = (fields: VanJsfField[], defs: unknown) => {
+      if (!Array.isArray(defs)) return;
+      for (const f of fields) {
+        const current = (defs as JsfField[]).find((d) => d.name === f.name);
+        if (current) f.def = current;
+        if (f.children.length) sync(f.children, f.def.fields);
+      }
+    };
+    sync(this.fields, this.headlessForm.fields);
+  }
+
+  /** Conditions inside a group-array's item schema, evaluated per item. */
+  private updateItemVisibility(): void {
+    this.visit((field) => {
+      if (field.widgetKey !== "group-array" || !field.items.length) return;
+      const form = this.itemForm(field);
+      if (!form) return;
+      const items = getIn(this.values, field.path);
+      field.items.forEach((subFields, i) => {
+        const value = Array.isArray(items) && items[i] && typeof items[i] === "object" ? items[i] : {};
+        form.handleValidation(value as HeadlessValues);
+        for (const sub of subFields) {
+          const current = (form.fields as unknown as JsfField[]).find((d) => d.name === sub.name);
+          sub.itemVisible = current?.isVisible;
+        }
+      });
+    });
+  }
+
+  private itemForm(field: VanJsfField): FormResult | null {
+    const key = field.path.join(".");
+    if (!this.itemForms.has(key)) {
+      const items = field.def.items as Record<string, unknown> | undefined;
+      this.itemForms.set(key, items && typeof items === "object" && items.properties
+        ? headlessForm({ ...items, type: "object" }, { strictInputType: false })
+        : null);
+    }
+    return this.itemForms.get(key) ?? null;
+  }
+
   /** Calls `fn` on every field with whether it and all its ancestors are visible. */
   private visit(fn: (field: VanJsfField, shown: boolean) => void): void {
     const walk = (fields: VanJsfField[], parentShown: boolean) => {
       for (const f of fields) {
-        const shown = parentShown && (f.def.isVisible ?? true);
+        const shown = parentShown && f.selfVisible;
         fn(f, shown);
         walk(f.children, shown);
         for (const item of f.items) walk(item, shown);
@@ -185,7 +254,8 @@ export class VanJsfForm implements FieldHost {
   private load(initial: Record<string, unknown>): void {
     this.values = {};
     this.submitted = false;
-    this.fields = this.buildFields(this.headlessForm.fields as JsfField[], []);
+    this.itemForms.clear();
+    this.fields = this.buildFields(this.headlessForm.fields as unknown as JsfField[], []);
     this.initValues(this.fields, initial);
     this.refresh();
   }
@@ -259,6 +329,14 @@ export class VanJsfForm implements FieldHost {
   }
 }
 
+/** Adds `jsf-form` (the hook of jsf-defaults.css) to whatever class the caller passed. */
+function withFormClass(cls: unknown): string | (() => string) {
+  const join = (c: unknown) => (c ? `jsf-form ${String(c)}` : "jsf-form");
+  if (typeof cls === "function") return () => join(cls());
+  if (cls && typeof cls === "object" && "val" in cls) return () => join((cls as State<unknown>).val);
+  return join(cls);
+}
+
 export function jsform(attributes: JsformAttributes, ...children: ChildDom[]): JsfFormElement {
   const { schema, config, isValid, theme, layout, widgets, texts, idPrefix, onsubmit, onchange, ...formAttrs } =
     attributes;
@@ -281,6 +359,7 @@ export function jsform(attributes: JsformAttributes, ...children: ChildDom[]): J
       // and a hidden required control must not block the submit.
       noValidate: true,
       ...(formAttrs as Record<string, never>),
+      class: withFormClass(formAttrs.class),
       onsubmit: (e: SubmitEvent) => {
         e.preventDefault();
         vanJsfForm.submit();
