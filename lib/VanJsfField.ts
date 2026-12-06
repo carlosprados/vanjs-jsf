@@ -1,5 +1,5 @@
-import van from "vanjs-core";
-import type { JsfField, Widget, WidgetContext } from "./types.js";
+import van, { State } from "vanjs-core";
+import type { JsfField, Option, OptionSource, OptionsStatus, Widget, WidgetContext } from "./types.js";
 import { JsfTheme, JsfTexts, resolve } from "./theme.js";
 import { compact, fieldOptions } from "./util.js";
 
@@ -18,6 +18,9 @@ export interface FieldHost {
   buildFields(defs: JsfField[], parentPath: string[]): VanJsfField[];
   /** Re-applies validation to every field without changing values. */
   refresh(): void;
+  optionSource(field: VanJsfField): OptionSource | undefined;
+  /** Values of the visible fields. */
+  readonly formValues: Record<string, unknown>;
 }
 
 /** Container types that never hold a value of their own. */
@@ -40,7 +43,13 @@ export class VanJsfField {
   itemVisible: boolean | undefined;
   validationError = "";
   widgetError = "";
+  readonly options: State<Option[]>;
+  readonly optionsStatus = van.state<OptionsStatus>("ready");
+  readonly expanded: State<boolean>;
   private readonly host: FieldHost;
+  /** Dependencies of the last option load, serialized; undefined until the first one. */
+  private optionsKey: string | undefined;
+  private optionsAbort: AbortController | undefined;
 
   constructor(def: JsfField, path: string[], host: FieldHost) {
     this.def = def;
@@ -48,6 +57,8 @@ export class VanJsfField {
     this.host = host;
     this.id = `${host.idPrefix}-${path.join("-")}`;
     this.visible = van.state(def.isVisible ?? true);
+    this.options = van.state(fieldOptions(def));
+    this.expanded = van.state(!def.collapsed);
   }
 
   get selfVisible(): boolean {
@@ -67,14 +78,16 @@ export class VanJsfField {
     const d = this.def;
     if (typeof d.widget === "string") return d.widget;
     if (d.inputType === "group-array") return "group-array";
-    const hasOptions = fieldOptions(d).length > 0;
+    const remote = this.host.optionSource(this) !== undefined;
+    const hasOptions = remote || fieldOptions(d).length > 0;
     // json-schema-form reports arrays as a "select"; with options that is a multi-select,
     // without them a repeatable list of scalars.
     if (d.jsonType === "array" && !NON_ARRAY_TYPES.has(d.inputType)) {
       return hasOptions ? "multiselect" : "array";
     }
-    // A string with `enum` comes as "text" with options: a fixed list is a select.
-    if (d.inputType === "text" && hasOptions) return "select";
+    // A string with `enum` comes as "text" with options: a fixed list is a select. So is any
+    // field whose options come from a source, unless it asked for radios.
+    if ((d.inputType === "text" && hasOptions) || (remote && d.inputType !== "radio")) return "select";
     return d.inputType;
   }
 
@@ -83,6 +96,54 @@ export class VanJsfField {
     yield this;
     for (const c of this.children) yield* c.walk();
     for (const item of this.items) for (const f of item) yield* f.walk();
+  }
+
+  /**
+   * Runs the field's option source when it has one and the values it depends on changed since
+   * the last run (or always, with `force`). A load still running is aborted and its result ignored.
+   */
+  syncOptions(force = false): void {
+    const source = this.host.optionSource(this);
+    if (!source) return;
+    const deps = this.optionDeps();
+    const key = JSON.stringify(deps);
+    if (!force && key === this.optionsKey) return;
+    this.optionsKey = key;
+    this.optionsAbort?.abort();
+    const abort = (this.optionsAbort = new AbortController());
+    this.optionsStatus.val = "loading";
+    // Called on a microtask: a source that throws synchronously becomes a rejection, and it
+    // never runs inside the refresh that triggered it.
+    Promise.resolve()
+      .then(() => source({ field: this.def, path: this.path, values: this.host.formValues, deps, signal: abort.signal }))
+      .then((opts) => {
+        if (abort.signal.aborted) return;
+        this.options.val = Array.isArray(opts) ? opts : [];
+        this.optionsStatus.val = "ready";
+        this.dropStaleValue();
+      }, () => {
+        if (!abort.signal.aborted) this.optionsStatus.val = "error";
+      });
+  }
+
+  /** Values of `optionsDependsOn`, dotted paths relative to the object holding this field. */
+  private optionDeps(): Record<string, unknown> {
+    const names = Array.isArray(this.def.optionsDependsOn) ? (this.def.optionsDependsOn as unknown[]) : [];
+    const parent = this.path.slice(0, -1);
+    return Object.fromEntries(names.map(String).map((n) => [n, this.host.getValue([...parent, ...n.split(".")])]));
+  }
+
+  /** A value the new options no longer offer (the connection it belonged to changed) is dropped. */
+  private dropStaleValue(): void {
+    const value = this.host.getValue(this.path);
+    if (value === undefined) return;
+    const known = new Set(this.options.rawVal.map((o) => String(o.value)));
+    if (Array.isArray(value)) {
+      const kept = value.filter((v) => known.has(String(v)));
+      if (kept.length !== value.length) this.host.setValue(this, kept);
+    } else if (!known.has(String(value))) {
+      this.host.setValue(this, undefined);
+    }
   }
 
   showError(showAll: boolean): void {
@@ -157,6 +218,9 @@ export class VanJsfField {
         host.refresh();
         return this.items.map((fields) => fields.map((f) => f.render()));
       },
+      options: this.options,
+      optionsStatus: this.optionsStatus,
+      expanded: this.expanded,
     };
   }
 

@@ -8,16 +8,28 @@ import { codeWidget } from "./code.js";
 import { fileWidget } from "./file.js";
 import { arrayWidget, groupArrayWidget } from "./array.js";
 
-const { fieldset, legend } = van.tags;
+const { details, fieldset, legend, summary } = van.tags;
 
-const fieldsetWidget: Widget = (ctx) =>
-  fieldset(
-    { class: ctx.theme.fieldset || "" },
-    legend({ class: resolve(ctx.field.titleClass, ctx.theme.legend || ctx.theme.label) }, ctx.field.label ?? ""),
-    ctx.description(),
-    ...ctx.renderChildren(),
-    ctx.errorMessage(),
+/**
+ * A nested object. With `x-jsf-presentation.collapsible` it is a <details> that the user opens
+ * and closes (`collapsed: true` starts it closed); a submit opens it if a field inside fails.
+ */
+const fieldsetWidget: Widget = (ctx) => {
+  const titleClass = resolve(ctx.field.titleClass, ctx.theme.legend || ctx.theme.label);
+  const body = () => [ctx.description(), ...ctx.renderChildren(), ctx.errorMessage()];
+  if (!ctx.field.collapsible) {
+    return fieldset({ class: ctx.theme.fieldset || "" }, legend({ class: titleClass }, ctx.field.label ?? ""), ...body());
+  }
+  return details(
+    {
+      class: ["jsf-collapsible", ctx.theme.fieldset].filter(Boolean).join(" "),
+      open: () => ctx.expanded.val,
+      ontoggle: (e: Event) => { ctx.expanded.val = (e.target as HTMLDetailsElement).open; },
+    },
+    summary({ id: `${ctx.id}-label`, class: titleClass }, ctx.field.label ?? ""),
+    ...body(),
   );
+};
 
 /** Built-in widgets, keyed by input type. A `widgets` entry passed to `jsform()` overrides any of them. */
 export const builtinWidgets: Record<string, Widget> = {

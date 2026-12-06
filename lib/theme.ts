@@ -63,6 +63,8 @@ export interface JsfTexts {
   readingFile: string;
   fileTooLarge: string;
   fileReadError: string;
+  optionsLoading: string;
+  optionsError: string;
 }
 
 export const defaultTexts: JsfTexts = {
@@ -75,6 +77,8 @@ export const defaultTexts: JsfTexts = {
   readingFile: "Reading file...",
   fileTooLarge: "File exceeds maximum size of {max} MB",
   fileReadError: "Error reading file",
+  optionsLoading: "Loading...",
+  optionsError: "Could not load the options",
 };
 
 /** Resolve a class: field class > theme class > empty string */

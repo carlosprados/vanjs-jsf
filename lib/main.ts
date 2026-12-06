@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import van from "vanjs-core";
-import { jsform, type JsfConfig } from "./index.js";
+import { jsform, type JsfConfig, type JsformAttributes, type Option } from "./index.js";
 import "./jsf-defaults.css";
 import "pikaday/css/pikaday.css";
 
@@ -126,15 +126,56 @@ const allTypesSchema = {
   required: ["name", "email", "terms", "address"],
 };
 
-const Demo = (title: string, schema: object, initialValues: Record<string, unknown> = {}) => {
+/** Options from an "API", with dependent selects, a custom check and a collapsible group. */
+const jobSchema = {
+  type: "object",
+  properties: {
+    name: { type: "string", title: "Job name" },
+    connection: { type: "string", title: "Connection", "x-jsf-presentation": { optionsSource: "connections" } },
+    table: {
+      type: "string", title: "Table", description: "Reloaded whenever the connection changes.",
+      "x-jsf-presentation": { optionsSource: "tables", optionsDependsOn: ["connection"] },
+    },
+    advanced: {
+      type: "object", title: "Advanced",
+      "x-jsf-presentation": { collapsible: true, collapsed: true },
+      properties: {
+        retries: { type: "integer", title: "Retries", minimum: 0, default: 3 },
+        cron: { type: "string", title: "Schedule (cron)", "x-jsf-presentation": { placeholder: "*/5 * * * *" } },
+      },
+      required: ["cron"],
+    },
+  },
+  required: ["name", "connection", "table", "advanced"],
+};
+
+const delay = <T>(ms: number, value: T) => new Promise<T>((r) => setTimeout(() => r(value), ms));
+const TABLES: Record<string, string[]> = { pg: ["users", "orders", "events"], ch: ["metrics", "logs"] };
+const jobAttrs: Partial<JsformAttributes> = {
+  optionSources: {
+    connections: () => delay<Option[]>(600, [
+      { label: "PostgreSQL (prod)", value: "pg" },
+      { label: "ClickHouse (analytics)", value: "ch" },
+    ]),
+    tables: ({ deps }) => delay<Option[]>(400, (TABLES[String(deps.connection)] ?? []).map((t) => ({ label: t, value: t }))),
+  },
+  validators: {
+    "advanced.cron": (v) => (typeof v === "string" && v.trim().split(/\s+/).length !== 5 ? "A cron expression has 5 fields" : undefined),
+  },
+};
+
+const Demo = (title: string, schema: object, initialValues: Record<string, unknown> = {}, extra: Partial<JsformAttributes> = {}) => {
   const config: JsfConfig = { initialValues };
   const isValid = van.state(false);
+  const isDirty = van.state(false);
   const values = van.state("{}");
   const formEl = jsform(
     {
+      ...extra,
       schema,
       config,
       isValid,
+      isDirty,
       onchange: () => { values.val = JSON.stringify(config.formValues, null, 2); },
       onsubmit: () => { values.val = JSON.stringify(config.formValues, null, 2); },
     },
@@ -148,7 +189,8 @@ const Demo = (title: string, schema: object, initialValues: Record<string, unkno
     div({ class: "demo-grid" },
       formEl,
       div(
-        label(input({ type: "checkbox", disabled: true, checked: isValid }), " valid"),
+        label(input({ type: "checkbox", disabled: true, checked: isValid }), " valid "),
+        label(input({ type: "checkbox", disabled: true, checked: isDirty }), " unsaved changes"),
         pre({ id: `${title.replace(/\W/g, "")}-values` }, values),
       ),
     ),
@@ -166,4 +208,5 @@ van.add(
   p("Every field type vanjs-jsf renders, with the values and validity it reports."),
   Demo("Conditional fields", petSchema, { pet_name: "Simon" }),
   Demo("All input types", allTypesSchema),
+  Demo("Options from an API", jobSchema, { connection: "pg", table: "orders" }, jobAttrs),
 );

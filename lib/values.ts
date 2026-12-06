@@ -50,3 +50,18 @@ export const clone = <T>(v: T): T => {
 
 /** Coerces an empty input to `undefined`, so an optional field left blank is absent, not `""`. */
 export const emptyToUndefined = (v: unknown): unknown => (v === "" || v === null ? undefined : v);
+
+/** Structural equality of form values; a key holding `undefined` counts as absent. */
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
+  }
+  if (!isContainer(a) || !isContainer(b)) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
+    if (!deepEqual(x[k], y[k])) return false;
+  }
+  return true;
+}
