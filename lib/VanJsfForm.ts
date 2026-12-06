@@ -2,7 +2,7 @@ import van, { ChildDom, State } from "vanjs-core";
 import { createHeadlessForm } from "@remoteoss/json-schema-form";
 import type { CreateHeadlessFormOptions, FormResult } from "@remoteoss/json-schema-form";
 
-import { VanJsfField, FieldHost } from "./VanJsfField.js";
+import { VanJsfField, FieldHost, type AsyncCheck } from "./VanJsfField.js";
 import type {
   JsfField, JsfFormElement, JsfFormHandle, JsfOptionSources, JsfValidators, JsfWidgets, OptionSource, Widget,
 } from "./types.js";
@@ -11,6 +11,7 @@ import { builtinWidgets } from "./widgets/index.js";
 import { arrayBounds, blankGroupItem, blankItem, itemTypeOf } from "./widgets/array.js";
 import { clone, deepEqual, getIn, setIn } from "./values.js";
 import { lookupByPath } from "./util.js";
+import { withErrorMessages, type JsfErrorMessages } from "./messages.js";
 
 type HeadlessSchema = Parameters<typeof createHeadlessForm>[0];
 type HeadlessValues = Parameters<FormResult["handleValidation"]>[0];
@@ -36,6 +37,14 @@ const FILE_META = ["fileName", "fileSize", "fileType"];
 /** Validations per change at most while the set of hidden fields keeps changing. */
 const MAX_PASSES = 4;
 
+/** Wait after the last change before running an async validator again. */
+const ASYNC_DELAY_MS = 300;
+
+const isThenable = (v: unknown): v is PromiseLike<unknown> =>
+  typeof v === "object" && v !== null && typeof (v as { then?: unknown }).then === "function";
+
+const asMessage = (v: unknown): string => (typeof v === "string" ? v : "");
+
 let formSeq = 0;
 
 /** The config object shared with the caller: `formValues` is reassigned on every change. */
@@ -56,6 +65,8 @@ export interface JsformAttributes {
   validators?: JsfValidators;
   /** Option loaders, keyed by `x-jsf-presentation.optionsSource`, or like `validators`. */
   optionSources?: JsfOptionSources;
+  /** Messages per JSON Schema keyword for the whole form, e.g. `errorMessagesEs`. */
+  errorMessages?: JsfErrorMessages;
   theme?: JsfTheme;
   layout?: JsfLayout;
   /** Extra or replacement widgets, keyed by input type or by `x-jsf-presentation.widget`. */
@@ -73,6 +84,7 @@ interface FormOptions {
   isDirty?: State<boolean>;
   validators: JsfValidators;
   optionSources: JsfOptionSources;
+  errorMessages?: JsfErrorMessages;
   theme: JsfTheme;
   layout: JsfLayout;
   widgets: JsfWidgets;
@@ -116,7 +128,8 @@ export class VanJsfForm implements FieldHost {
     this.validators = opts.validators;
     this.optionSources = opts.optionSources;
     this.initialValues = clone(config.initialValues ?? {});
-    this.headlessForm = headlessForm(schema, {
+    const effective = opts.errorMessages ? withErrorMessages(schema, opts.errorMessages) : schema;
+    this.headlessForm = headlessForm(effective, {
       // Infer the input type from the schema (boolean → checkbox, format email → email...)
       // unless the caller asks json-schema-form to insist on x-jsf-presentation.inputType.
       strictInputType: false,
@@ -207,11 +220,12 @@ export class VanJsfForm implements FieldHost {
     this.visit((field, shown) => {
       field.visible.val = field.selfVisible;
       const err = getIn(formErrors, field.path);
-      field.validationError = typeof err === "string" ? err : shown ? this.customError(field, values) : "";
-      if (shown && (field.validationError || field.widgetError)) {
-        valid = false;
-        failing.push(field.path);
-      }
+      let pending = false;
+      if (typeof err === "string") field.validationError = err;
+      else if (!shown) field.validationError = "";
+      else ({ message: field.validationError, pending } = this.customError(field, values));
+      if (shown && (field.validationError || field.widgetError)) failing.push(field.path);
+      if (shown && (field.validationError || field.widgetError || pending)) valid = false;
       field.showError(this.submitted);
       if (shown) {
         field.syncOptions();
@@ -230,11 +244,59 @@ export class VanJsfForm implements FieldHost {
     return valid;
   }
 
-  private customError(field: VanJsfField, values: Record<string, unknown>): string {
+  /**
+   * Runs the field's validator. A synchronous one runs on every refresh, so it may compare with
+   * other fields. One that returned a promise is cached per value: it runs again, after
+   * ASYNC_DELAY_MS, only when its own value changes, and the field is invalid while it runs.
+   */
+  private customError(field: VanJsfField, values: Record<string, unknown>): { message: string; pending: boolean } {
     const validator = lookupByPath(this.validators, field.path);
-    if (!validator) return "";
-    const message = validator(getIn(values, field.path), { path: field.path, values });
-    return typeof message === "string" ? message : "";
+    if (!validator) return { message: "", pending: false };
+    const value = getIn(values, field.path);
+    const key = JSON.stringify(value) ?? "";
+    const previous = field.asyncCheck;
+    if (previous?.key === key) return { message: previous.error, pending: previous.pending };
+    if (previous) {
+      clearTimeout(previous.timer);
+      previous.abort.abort();
+      previous.finish();
+    }
+    const check = newCheck(key);
+    const run = () => validator(value, { path: field.path, values, signal: check.abort.signal });
+    if (field.asyncValidator) {
+      field.asyncCheck = check;
+      check.timer = setTimeout(() => this.track(field, check, run()), ASYNC_DELAY_MS);
+      return { message: "", pending: true };
+    }
+    const result = run();
+    if (!isThenable(result)) return { message: asMessage(result), pending: false };
+    field.asyncValidator = true;
+    field.asyncCheck = check;
+    this.track(field, check, result);
+    return { message: "", pending: true };
+  }
+
+  private track(field: VanJsfField, check: AsyncCheck, result: unknown): void {
+    const settle = (error: string) => {
+      if (field.asyncCheck !== check) return;
+      check.pending = false;
+      check.error = error;
+      check.finish();
+      this.refresh();
+    };
+    Promise.resolve(result).then((m) => settle(asMessage(m)), () => settle(this.texts.validationFailed));
+  }
+
+  async validateAsync(): Promise<boolean> {
+    for (;;) {
+      const valid = this.submit();
+      const pending: Promise<void>[] = [];
+      this.visit((f, shown) => {
+        if (shown && f.asyncCheck?.pending) pending.push(f.asyncCheck.done);
+      });
+      if (!pending.length) return valid;
+      await Promise.all(pending);
+    }
   }
 
   isDirty(): boolean {
@@ -399,11 +461,18 @@ export class VanJsfForm implements FieldHost {
       setValues: (values) => this.reload(values),
       reset: () => this.reload(this.initialValues),
       validate: () => this.submit(),
+      validateAsync: () => this.validateAsync(),
       isDirty: () => this.isDirty(),
       markPristine: () => this.markPristine(),
       reloadOptions: () => this.visit((field, shown) => { if (shown) field.syncOptions(true); }),
     };
   }
+}
+
+function newCheck(key: string): AsyncCheck {
+  let finish = () => {};
+  const done = new Promise<void>((resolve) => { finish = resolve; });
+  return { key, pending: true, error: "", abort: new AbortController(), done, finish };
 }
 
 /** Hidden-set signatures of the last two validations, reported as the fields still flipping. */
@@ -428,7 +497,7 @@ function withFormClass(cls: unknown): string | (() => string) {
 
 export function jsform(attributes: JsformAttributes, ...children: ChildDom[]): JsfFormElement {
   const {
-    schema, config, isValid, isDirty, validators, optionSources, theme, layout, widgets, texts, idPrefix,
+    schema, config, isValid, isDirty, validators, optionSources, errorMessages, theme, layout, widgets, texts, idPrefix,
     onsubmit, onchange, ...formAttrs
   } = attributes;
   if (!schema) {
@@ -441,6 +510,7 @@ export function jsform(attributes: JsformAttributes, ...children: ChildDom[]): J
     isDirty,
     validators: validators ?? {},
     optionSources: optionSources ?? {},
+    errorMessages,
     theme: theme ?? {},
     layout: layout ?? {},
     widgets: widgets ?? {},

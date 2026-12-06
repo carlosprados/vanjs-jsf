@@ -81,6 +81,9 @@ function listWidget(ctx: WidgetContext, rows: (bump: () => void) => Element[], b
   ];
 }
 
+/** Rows of a scalar list have no label of their own: "Ports 2". */
+const itemLabel = (ctx: WidgetContext, index: number) => `${ctx.field.label ?? ctx.name} ${index + 1}`;
+
 const isLocked = (ctx: WidgetContext) => Boolean(ctx.field.readOnly || ctx.field.disabled);
 
 const removeButton = (ctx: WidgetContext, index: number, bump: () => void) => button({
@@ -114,6 +117,7 @@ export const arrayWidget: Widget = (ctx) => {
       type: "checkbox",
       id: `${ctx.id}-${i}`,
       name: `${ctx.path.join(".")}.${i}`,
+      "aria-label": itemLabel(ctx, i),
       class: itemClass,
       checked: Boolean(v),
       disabled: isLocked(ctx),
@@ -123,6 +127,7 @@ export const arrayWidget: Widget = (ctx) => {
       type: isNumeric ? "number" : "text",
       id: `${ctx.id}-${i}`,
       name: `${ctx.path.join(".")}.${i}`,
+      "aria-label": itemLabel(ctx, i),
       class: itemClass,
       value: v === undefined || v === null ? "" : String(v),
       readOnly: isLocked(ctx),

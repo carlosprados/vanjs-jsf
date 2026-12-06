@@ -216,3 +216,74 @@ describe("refresh", () => {
     expect(warn.mock.calls[0][0]).toMatch(/did not settle.*Still changing: /);
   });
 });
+
+describe("form-wide error messages", () => {
+  it("translates every keyword, fills templates from the subschema and keeps a field's own message", async () => {
+    const { el } = mount({
+      type: "object",
+      properties: {
+        name: { type: "string", title: "Name", minLength: 3 },
+        mail: { type: "string", title: "Mail", format: "email" },
+        nick: { type: "string", title: "Nick", minLength: 2, "x-jsf-errorMessage": { minLength: "Own message" } },
+        terms: { type: "boolean", const: true, title: "Terms", "x-jsf-presentation": { inputType: "checkbox" } },
+        address: { type: "object", title: "Address", properties: { street: { type: "string", title: "Street" }, city: { type: "string", title: "City" } }, required: ["city"] },
+        people: { type: "array", title: "People", items: { type: "object", properties: { age: { type: "number", title: "Age", maximum: 120 } } } },
+      },
+      required: ["name", "terms", "address"],
+    }, {
+      errorMessages: (await import("../lib/index")).errorMessagesEs,
+      config: { initialValues: { name: "ab", mail: "x", nick: "a", address: { street: "Main" }, people: [{ age: 200 }] } },
+    });
+    el.jsf.validate();
+    await settle();
+    const errorOf = (n: string) => document.getElementById(`${field(el, n).id}-error`)!.textContent;
+    expect(errorOf("name")).toBe("Escribe al menos 3 caracteres");
+    expect(errorOf("mail")).toBe("Introduce un email válido");
+    expect(errorOf("nick")).toBe("Own message");
+    expect(errorOf("terms")).toBe("Tienes que marcar esta casilla");
+    expect(errorOf("address.city")).toBe("Campo obligatorio");
+    expect(errorOf("people.0.age")).toBe("Debe ser menor o igual que 120");
+  });
+
+  it("leaves json-schema-form's message where a template cannot be filled", async () => {
+    const { withErrorMessages } = await import("../lib/index");
+    const out = withErrorMessages(
+      { type: "object", properties: { a: { type: "string" } } },
+      { minLength: "At least {minLength}", required: "Needed" },
+    ) as { properties: { a: Record<string, unknown> } };
+    expect(out.properties.a["x-jsf-errorMessage"]).toEqual({ required: "Needed" });
+  });
+});
+
+describe("async validators", () => {
+  const schema = { type: "object", properties: { name: { type: "string", title: "Name" } } };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("keeps the form invalid while checking, debounces typing and shows the answer", async () => {
+    const calls: string[] = [];
+    const taken = (value: unknown, { signal }: { signal: AbortSignal }) => {
+      calls.push(String(value));
+      return wait(20).then(() => (signal.aborted ? undefined : value === "root" ? "Name taken" : undefined));
+    };
+    const { el, isValid } = mount(schema, { validators: { name: taken }, config: { initialValues: { name: "ok" } } });
+    expect(isValid.val).toBe(false);
+    await wait(50);
+    expect(isValid.val).toBe(true);
+    type(field(el, "name"), "ro");
+    type(field(el, "name"), "roo");
+    type(field(el, "name"), "root");
+    expect(isValid.val).toBe(false);
+    expect(await el.jsf.validateAsync()).toBe(false);
+    expect(calls).toEqual(["ok", "root"]);
+    expect(document.getElementById(`${field(el, "name").id}-error`)!.textContent).toBe("Name taken");
+  });
+
+  it("reports a validator that fails instead of passing the value", async () => {
+    const { el } = mount(schema, {
+      validators: { name: () => Promise.reject(new Error("503")) },
+      config: { initialValues: { name: "x" } },
+    });
+    expect(await el.jsf.validateAsync()).toBe(false);
+    expect(el.textContent).toContain("Could not check this value");
+  });
+});

@@ -31,8 +31,9 @@ npm run test:pack # Pack the tarball and import it with plain Node ESM (scripts/
 - **TypeScript** (build): `tsc` compiles `lib/` → `dist/` as per-module ESM with `.d.ts`. This *is* the published runtime. `dist/index.js` re-exports `jsform` from `./VanJsfForm`; heavy field deps (CodeMirror/ESLint/Pikaday) stay behind dynamic `import()` so the consumer's bundler code-splits them. Strict mode, ESNext target/module.
 - **Node-compatible ESM**: `module`/`moduleResolution` are `NodeNext`, so every relative import carries `.js` (TS enforces it). `npm run test:pack` (also in CI) packs the tarball and imports it with plain Node — v0.6.0 shipped extensionless imports and failed in Node.
 - **json-schema-form 1.x** (TypeScript rewrite, ESM only, no yup/lodash). It replaces nested field objects on every validation (top-level ones are kept): `VanJsfForm.rebind()` re-points nested `VanJsfField.def`s. It rejects values under a `false` schema, so `refresh()` validates `getValues()` (hidden fields stripped) and repeats until the hidden set settles. It does not expose per-item visibility in group-arrays: `itemForms` runs one headless form over the item schema per group-array.
+- **Entry points** (`exports`): `vanjs-jsf` (main), `vanjs-jsf/code` (`lib/code.ts`, CodeMirror editor) and `vanjs-jsf/pikaday` (`lib/pikaday.ts`). CodeMirror, ESLint, thememirror and Pikaday are optional peers, imported only from those subpaths (dynamically, when a field renders): the main entry must never reference them, or a consumer without them fails to bundle. `test:pack` imports every subpath without the peers installed.
 - **No bundler**: the package ships unbundled per-module ESM — consumers bundle it themselves. `lib/main.ts` is the demo (served by vite in dev) and is excluded from the package via tsconfig.
-- **Release**: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks tag = package.json version, runs lint/test/build/test:pack and publishes via npm trusted publishing (OIDC, provenance, no token). `publish.sh <otp>` is the manual fallback.
+- **Release**: needs a `## [X.Y.Z]` section in CHANGELOG.md (its notes become the GitHub release). Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which checks tag = package.json version, runs lint/test/build/test:pack and publishes via npm trusted publishing (OIDC, provenance, no token). `publish.sh <otp>` is the manual fallback. Actions are pinned by commit SHA (Dependabot updates them); `pages.yml` deploys the demo from `main`.
 - **npm package**: https://www.npmjs.com/package/vanjs-jsf
 
 ## Architecture
@@ -44,13 +45,17 @@ lib/index.ts          → Public exports (jsform, builtinWidgets, defaultTexts, 
 lib/VanJsfForm.ts     → jsform() + VanJsfForm: values, validation, visibility, FieldHost for fields
 lib/VanJsfField.ts    → VanJsfField: one field's state (visible, error, touched), ids, common attrs, widget dispatch
 lib/widgets/          → Built-in widgets: basic (text-like, number, range, textarea, hidden), choice (select,
-                        radio, checkbox, multiselect), date, code, file, array (scalar list, group-array), index (registry + fieldset)
+                        radio, checkbox, multiselect), date (native), code (textarea fallback), file, array (scalar list, group-array), index (registry + fieldset)
+lib/code.ts           → vanjs-jsf/code: CodeMirror widget, theme follows color-scheme
+lib/pikaday.ts        → vanjs-jsf/pikaday: date widget with Pikaday for picker: "pikaday"
+lib/messages.ts       → errorMessages → x-jsf-errorMessage injected into every subschema (withErrorMessages)
+lib/locales/es.ts     → textsEs, errorMessagesEs
 lib/types.ts          → JsfField, Widget, WidgetContext, JsfFormHandle
 lib/values.ts         → getIn/setIn/clone/deepEqual over the nested values
 lib/util.ts           → compact, fieldOptions, lookupByPath (path > path with * > name) for layout/validators/optionSources
 lib/theme.ts          → JsfTheme, JsfLayout, JsfTexts
 lib/main.ts           → Demo with every field type (not part of the published package)
-tests/                → vitest + happy-dom
+tests/                → vitest + happy-dom (jsform, features, file-code, a11y with axe-core)
 ```
 
 ### Data Flow

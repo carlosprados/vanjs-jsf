@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 import van from "vanjs-core";
-import { jsform, type JsfConfig, type JsformAttributes, type Option } from "./index.js";
+import { errorMessagesEs, jsform, textsEs, type JsfConfig, type JsformAttributes, type Option } from "./index.js";
+import { codeWidget } from "./code.js";
+import { dateWidget } from "./pikaday.js";
 import "./jsf-defaults.css";
 import "pikaday/css/pikaday.css";
 
@@ -130,7 +132,7 @@ const allTypesSchema = {
 const jobSchema = {
   type: "object",
   properties: {
-    name: { type: "string", title: "Job name" },
+    name: { type: "string", title: "Job name", description: "\"nightly\" is taken (checked against the \"API\").", minLength: 3 },
     connection: { type: "string", title: "Connection", "x-jsf-presentation": { optionsSource: "connections" } },
     table: {
       type: "string", title: "Table", description: "Reloaded whenever the connection changes.",
@@ -152,6 +154,8 @@ const jobSchema = {
 const delay = <T>(ms: number, value: T) => new Promise<T>((r) => setTimeout(() => r(value), ms));
 const TABLES: Record<string, string[]> = { pg: ["users", "orders", "events"], ch: ["metrics", "logs"] };
 const jobAttrs: Partial<JsformAttributes> = {
+  texts: textsEs,
+  errorMessages: errorMessagesEs,
   optionSources: {
     connections: () => delay<Option[]>(600, [
       { label: "PostgreSQL (prod)", value: "pg" },
@@ -160,7 +164,8 @@ const jobAttrs: Partial<JsformAttributes> = {
     tables: ({ deps }) => delay<Option[]>(400, (TABLES[String(deps.connection)] ?? []).map((t) => ({ label: t, value: t }))),
   },
   validators: {
-    "advanced.cron": (v) => (typeof v === "string" && v.trim().split(/\s+/).length !== 5 ? "A cron expression has 5 fields" : undefined),
+    name: (v, { signal }) => delay(300, signal.aborted || v !== "nightly" ? undefined : "Ese nombre ya existe"),
+    "advanced.cron": (v) => (typeof v === "string" && v.trim().split(/\s+/).length !== 5 ? "Una expresión cron tiene 5 campos" : undefined),
   },
 };
 
@@ -171,13 +176,17 @@ const Demo = (title: string, schema: object, initialValues: Record<string, unkno
   const values = van.state("{}");
   const formEl = jsform(
     {
+      widgets: { code: codeWidget, date: dateWidget },
       ...extra,
       schema,
       config,
       isValid,
       isDirty,
       onchange: () => { values.val = JSON.stringify(config.formValues, null, 2); },
-      onsubmit: () => { values.val = JSON.stringify(config.formValues, null, 2); },
+      onsubmit: async () => {
+        await formEl.jsf.validateAsync();
+        values.val = JSON.stringify(config.formValues, null, 2);
+      },
     },
     button({ type: "submit" }, "Submit"),
     button({ type: "button", onclick: () => formEl.jsf.reset() }, "Reset"),
@@ -208,5 +217,5 @@ van.add(
   p("Every field type vanjs-jsf renders, with the values and validity it reports."),
   Demo("Conditional fields", petSchema, { pet_name: "Simon" }),
   Demo("All input types", allTypesSchema),
-  Demo("Options from an API", jobSchema, { connection: "pg", table: "orders" }, jobAttrs),
+  Demo("Options from an API (in Spanish)", jobSchema, { connection: "pg", table: "orders" }, jobAttrs),
 );
