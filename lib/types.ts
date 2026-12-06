@@ -105,10 +105,17 @@ export interface ValidatorContext {
   path: string[];
   /** Values of the visible fields. */
   values: Record<string, unknown>;
+  /** Aborted when the value changes before an async check finishes. */
+  signal: AbortSignal;
 }
 
-/** Extra synchronous check of a field: returns the error message, or nothing when the value is fine. */
-export type Validator = (value: unknown, ctx: ValidatorContext) => string | null | undefined | void;
+type ValidatorResult = string | null | undefined | void;
+
+/**
+ * Extra check of a field: returns the error message, or nothing when the value is fine. It may
+ * return a promise (e.g. ask an API whether a name is taken): see the README on async validators.
+ */
+export type Validator = (value: unknown, ctx: ValidatorContext) => ValidatorResult | Promise<ValidatorResult>;
 
 export type JsfValidators = Record<string, Validator>;
 
@@ -119,8 +126,10 @@ export interface JsfFormHandle {
   setValues(values: Record<string, unknown>): void;
   /** Back to the initial values; touched state and errors are cleared. */
   reset(): void;
-  /** Validates, shows every error and returns whether the form is valid. */
+  /** Validates, shows every error and returns whether the form is valid. Pending async checks count as invalid. */
   validate(): boolean;
+  /** Like validate(), after waiting for the async validators to finish. */
+  validateAsync(): Promise<boolean>;
   /** Whether the values differ from the initial ones (or from the last `markPristine()`). */
   isDirty(): boolean;
   /** Takes the current values as the new baseline of `isDirty()`, e.g. after saving them. */

@@ -2,8 +2,10 @@ name: Release
 
 # Publishes to npm when a vX.Y.Z tag is pushed, through npm trusted publishing (OIDC): no token
 # is stored anywhere, and npm attaches a provenance statement linking the tarball to this run.
+# Then creates the GitHub release with that version's CHANGELOG section.
 # One-time setup on npmjs.com: package vanjs-jsf → Settings → Trusted Publisher → GitHub
 # Actions, repository carlosprados/vanjs-jsf, workflow release.yml.
+# Actions are pinned by commit: this job can publish, so a moved tag must not change what runs.
 
 on:
   push:
@@ -11,24 +13,34 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # npm trusted publishing
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Trusted publishing needs npm >= 11.5.1, which Node 24 ships.
           node-version: 24
           registry-url: https://registry.npmjs.org
-          cache: npm
-      - name: Tag matches package.json
+          # No dependency cache in the job that publishes: a poisoned cache would ship.
+          package-manager-cache: false
+      - name: Tag matches package.json and has release notes
         run: |
           version=$(node -p "require('./package.json').version")
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          awk -v v="$version" 'index($0, "## [" v "]") == 1 { f = 1; next } /^## \[/ { if (f) exit } f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no section for $version"
             exit 1
           fi
       - run: npm ci
@@ -37,3 +49,7 @@ jobs:
       - run: npm run build
       - run: npm run test:pack
       - run: npm publish --access public
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag --repo "$GITHUB_REPOSITORY"

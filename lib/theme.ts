@@ -65,6 +65,8 @@ export interface JsfTexts {
   fileReadError: string;
   optionsLoading: string;
   optionsError: string;
+  invalidJson: string;
+  validationFailed: string;
 }
 
 export const defaultTexts: JsfTexts = {
@@ -79,6 +81,8 @@ export const defaultTexts: JsfTexts = {
   fileReadError: "Error reading file",
   optionsLoading: "Loading...",
   optionsError: "Could not load the options",
+  invalidJson: "Invalid JSON: {message}",
+  validationFailed: "Could not check this value",
 };
 
 /** Resolve a class: field class > theme class > empty string */

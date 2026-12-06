@@ -4,7 +4,7 @@ import { resolve } from "../theme.js";
 import { basicWidgets } from "./basic.js";
 import { choiceWidgets } from "./choice.js";
 import { dateWidget } from "./date.js";
-import { codeWidget } from "./code.js";
+import { codeTextareaWidget } from "./code.js";
 import { fileWidget } from "./file.js";
 import { arrayWidget, groupArrayWidget } from "./array.js";
 
@@ -36,7 +36,7 @@ export const builtinWidgets: Record<string, Widget> = {
   ...basicWidgets,
   ...choiceWidgets,
   date: dateWidget,
-  code: codeWidget,
+  code: codeTextareaWidget,
   file: fileWidget,
   fieldset: fieldsetWidget,
   array: arrayWidget,

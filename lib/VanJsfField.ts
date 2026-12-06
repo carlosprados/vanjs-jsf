@@ -23,6 +23,19 @@ export interface FieldHost {
   readonly formValues: Record<string, unknown>;
 }
 
+/** The run of an async validator for one value of the field. */
+export interface AsyncCheck {
+  /** The value checked, serialized. */
+  key: string;
+  pending: boolean;
+  error: string;
+  abort: AbortController;
+  timer?: ReturnType<typeof setTimeout>;
+  /** Settles when the check finishes or a newer value replaces it. */
+  done: Promise<void>;
+  finish: () => void;
+}
+
 /** Container types that never hold a value of their own. */
 const NON_ARRAY_TYPES = new Set(["file", "code", "group-array"]);
 
@@ -43,6 +56,9 @@ export class VanJsfField {
   itemVisible: boolean | undefined;
   validationError = "";
   widgetError = "";
+  /** Its validator returned a promise once: later runs are debounced and cached per value. */
+  asyncValidator = false;
+  asyncCheck: AsyncCheck | undefined;
   readonly options: State<Option[]>;
   readonly optionsStatus = van.state<OptionsStatus>("ready");
   readonly expanded: State<boolean>;

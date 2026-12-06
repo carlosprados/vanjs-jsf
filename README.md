@@ -2,6 +2,8 @@
 
 **Generate dynamic UI forms effortlessly with TypeScript and JSON Schema, powered by the JSON Schema Form Headless UI framework.**
 
+**[Live demo](https://carlosprados.github.io/vanjs-jsf/)** · [Changelog](CHANGELOG.md)
+
 ## Description
 
 This library provides a robust and flexible solution for dynamically generating user interface (UI) forms using JSON Schema definitions. It is built on **TypeScript** for type safety and leverages the powerful [JSON Schema Form Headless UI](https://github.com/remoteoss/json-schema-form) framework, which you can find documented [here](https://json-schema-form.vercel.app). It ensures a lightweight, modern, accessible, and customizable form-building experience.
@@ -34,8 +36,8 @@ The input type comes from `x-jsf-presentation.inputType` or, when absent, is inf
 | `select` | `<select>` with an empty first option (`placeholder` is its text); also a string with `enum`, or any field with an [option source](#options-from-an-api) | the option's `const`, numbers kept as numbers |
 | `radio` | radio group | the option's `const` |
 | `checkbox` | checkbox; `variant: "switch"` renders a toggle | `true`/`false` for booleans, the `const` otherwise |
-| `date` | native `<input type="date">`; `picker: "pikaday"` uses Pikaday | `YYYY-MM-DD` |
-| `code` | CodeMirror with JSON/JavaScript/TypeScript linting | string |
+| `date` | native `<input type="date">`; `picker: "pikaday"` uses Pikaday when its [widget](#date-picker) is registered | `YYYY-MM-DD` |
+| `code` | monospace textarea (JSON must parse); CodeMirror with linting when its [widget](#code-editor) is registered | string |
 | `file` | drag & drop zone (see below) | file content |
 | `hidden` | `<input type="hidden">` | the value as given |
 | `fieldset` | `<fieldset>` with its sub-fields; `collapsible: true` makes it a `<details>` ([below](#collapsible-fieldsets)) | nested object |
@@ -52,6 +54,8 @@ Every control also takes from `x-jsf-presentation`: `placeholder`, `autocomplete
 ```bash
 npm install vanjs-jsf
 ```
+
+It depends only on json-schema-form and vanjs-core. The CodeMirror editor and Pikaday are optional: install them only if you use them (see [Code editor](#code-editor) and [Date picker](#date-picker)).
 
 2. Import and define your JSON Schema with `x-jsf-presentation` hints:
 
@@ -175,7 +179,7 @@ jsform({ schema, class: theme });            // → <form class="jsf-form dark">
 document.documentElement.dataset.theme = "dark"; // or for the whole page
 ```
 
-The palette is written with CSS `light-dark()` (Chrome 123, Firefox 120, Safari 17.5 and later); older browsers get the light palette. The form always gets the class `jsf-form`, which also sets `color-scheme` so native controls (date pickers, checkboxes, scrollbars) follow. Every colour is a CSS variable you can override on `.jsf-form`: `--jsf-fg`, `--jsf-muted`, `--jsf-bg`, `--jsf-surface`, `--jsf-border`, `--jsf-hover`, `--jsf-accent`, `--jsf-accent-bg`, `--jsf-error`, `--jsf-switch-off`, `--jsf-radius`. The `code` field keeps its dark (Dracula) editor in both modes.
+The palette is written with CSS `light-dark()` (Chrome 123, Firefox 120, Safari 17.5 and later); older browsers get the light palette. The form always gets the class `jsf-form`, which also sets `color-scheme` so native controls (date pickers, checkboxes, scrollbars) follow. Every colour is a CSS variable you can override on `.jsf-form`: `--jsf-fg`, `--jsf-muted`, `--jsf-bg`, `--jsf-surface`, `--jsf-border`, `--jsf-hover`, `--jsf-accent`, `--jsf-accent-bg`, `--jsf-error`, `--jsf-switch-off`, `--jsf-radius`. The CodeMirror editor (`vanjs-jsf/code`) switches between a light and a dark theme with the form.
 
 ## Form handle
 
@@ -242,6 +246,27 @@ jsform({
 
 Keys are looked up most specific first: the dotted path (`people.0.email`), the path with list indexes as `*` (`people.*.email`), the field name. A validator runs only on visible fields that pass the schema's own validation, and its error counts for `isValid` and shows like any other. A validator on a fieldset or a group-array receives the whole object or array.
 
+### Async validators
+
+A validator may return a promise, e.g. to ask an API whether a name is taken:
+
+```typescript
+validators: {
+  name: async (value, { signal }) => {
+    const res = await fetch(`/api/jobs/exists?name=${encodeURIComponent(String(value ?? ""))}`, { signal });
+    return (await res.json()).exists ? "That name is taken" : undefined;
+  },
+},
+onsubmit: async () => {
+  if (await formEl.jsf.validateAsync()) save(formEl.jsf.getValues());
+},
+```
+
+- The first run (on load) starts at once; once a validator has returned a promise, later runs wait for a 300 ms pause in typing, and a check still running is aborted (`signal`).
+- The result is cached per value: it runs again only when **its own** value changes, not when other fields do. Cross-field checks belong in synchronous validators.
+- While a check runs the form is invalid (`isValid` false, `validate()` false) without showing a message. `jsf.validateAsync()` waits for the checks and returns the final validity: use it on submit.
+- A rejected promise shows "Could not check this value" (`texts.validationFailed`) and keeps the field invalid.
+
 ## Unsaved changes
 
 Pass `isDirty` (a `State<boolean>`) to know whether the values differ from the initial ones; `jsf.isDirty()` answers the same. After saving, `jsf.markPristine()` makes the current values the baseline. `setValues()` and `reset()` also start a new baseline.
@@ -291,9 +316,35 @@ jsform({
 
 The context also gives `setWidgetError(msg)` for errors the widget itself detects (they keep the form invalid), `setMeta(key, value)` to store `<name>__<key>` next to the value, `error` and `visible` states, and `theme`/`texts`. `builtinWidgets` is exported, so a custom widget can wrap a built-in one; a `widgets` entry with a built-in key (`text`, `select`…) replaces it.
 
+## Error messages and translation
+
+`errorMessages` sets the validation messages of the whole form, per JSON Schema keyword. A string may name keywords of the same subschema in braces; a function receives the subschema:
+
+```typescript
+jsform({
+  schema,
+  errorMessages: {
+    required: "This field is required",
+    minLength: "At least {minLength} characters",
+    format: (s) => (s.format === "email" ? "Enter a valid email" : "Invalid format"),
+  },
+});
+```
+
+It works by adding `x-jsf-errorMessage` to every subschema before json-schema-form reads the schema, because json-schema-form reports errors as plain text without the keyword that failed. A field's own `x-jsf-errorMessage` wins over the form-wide one, and a template whose keyword the subschema lacks is skipped, so json-schema-form's message stays. `withErrorMessages(schema, messages)` returns the transformed schema if you need it elsewhere.
+
+For a form in Spanish, both sets ship ready:
+
+```typescript
+import { errorMessagesEs, jsform, textsEs } from "vanjs-jsf";
+jsform({ schema, texts: textsEs, errorMessages: errorMessagesEs });
+```
+
+Custom validators return their own messages; write them in the form's language.
+
 ## Texts
 
-The strings the library renders itself can be replaced, e.g. for translation:
+The strings the library renders itself can be replaced, e.g. for translation (`textsEs` has them all in Spanish):
 
 ```typescript
 jsform({
@@ -314,13 +365,32 @@ jsform({
 
 A group-array's add button takes `x-jsf-presentation.addFieldText` first.
 
-## Date picker
+## Code editor
 
-`date` fields render the browser's native date input. For Pikaday instead, set `"x-jsf-presentation": { "inputType": "date", "picker": "pikaday" }` and include its stylesheet, which the library no longer loads from a CDN:
+`code` fields render a monospace textarea by default; with `codemirrorType: "json"` it must parse. For the CodeMirror editor, with JSON/JavaScript/TypeScript linting, install its peers and register the widget from `vanjs-jsf/code`:
+
+```bash
+npm i codemirror @codemirror/state @codemirror/lang-javascript @codemirror/lang-json @codemirror/lint eslint-linter-browserify globals thememirror
+```
 
 ```typescript
-import "pikaday/css/pikaday.css";
+import { codeWidget } from "vanjs-jsf/code";
+jsform({ schema, widgets: { code: codeWidget } });
 ```
+
+CodeMirror and ESLint load only when a `code` field renders. The editor follows the form's colour scheme (thememirror's `tomorrow` in light, `dracula` in dark), switching when the page does; `createCodeWidget({ themes: { light, dark } })` takes any CodeMirror theme extensions. A field may declare the globals its host injects (`"globals": { "ctx": "readonly" }`) so ESLint does not flag them.
+
+## Date picker
+
+`date` fields render the browser's native date input. For Pikaday on fields with `"x-jsf-presentation": { "inputType": "date", "picker": "pikaday" }`, install it, register the widget from `vanjs-jsf/pikaday` (other date fields stay native) and include its stylesheet, which the library does not load from a CDN:
+
+```typescript
+import { dateWidget } from "vanjs-jsf/pikaday";
+import "pikaday/css/pikaday.css";
+jsform({ schema, widgets: { date: dateWidget } });
+```
+
+Without the widget, a `picker: "pikaday"` field renders the native input.
 
 ## Theming
 
@@ -519,6 +589,12 @@ npm run test:pack    # Pack and import the package with plain Node ESM
 npm run lint:fix     # Run ESLint with auto-fix
 ```
 
+## Upgrading from 0.8
+
+- CodeMirror and Pikaday are no longer installed with the package. If you use the code editor, install its peers and register `codeWidget` from `vanjs-jsf/code`; for Pikaday, `dateWidget` from `vanjs-jsf/pikaday` (see above). Without them, `code` is a textarea and dates are native.
+- `package.json` declares `exports`. Import from `vanjs-jsf`, `vanjs-jsf/code`, `vanjs-jsf/pikaday`, `vanjs-jsf/jsf-defaults.css` or `vanjs-jsf/dist/*`; other deep imports no longer resolve.
+- `ValidatorContext` gains `signal`, `JsfTexts` gains `invalidJson` and `validationFailed`: a complete custom `texts` object needs them.
+
 ## Upgrading from 0.7
 
 - A field whose name matches an `optionSources` key renders as a select: name your loaders after the field only when you mean it, or use `optionsSource`.
@@ -552,10 +628,10 @@ Releases publish from GitHub Actions (`.github/workflows/release.yml`) through n
 2. Merge to `main`, tag it and push the tag:
 
 ```bash
-git tag -a v0.8.0 -m "v0.8.0" && git push origin v0.8.0
+git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z
 ```
 
-The workflow checks that the tag matches `package.json`, runs lint, tests, build and `test:pack`, then publishes. It needs, once, a trusted publisher on npmjs.com (package settings → Trusted Publisher → GitHub Actions: `carlosprados/vanjs-jsf`, workflow `release.yml`).
+Add a `## [X.Y.Z]` section to `CHANGELOG.md` first: the workflow checks that the tag matches `package.json` and that the section exists, runs lint, tests, build and `test:pack`, publishes, and creates the GitHub release with that section as its notes. The demo redeploys to GitHub Pages on every push to `main` (`pages.yml`); Dependabot proposes dependency and action updates against `develop`. It needs, once, a trusted publisher on npmjs.com (package settings → Trusted Publisher → GitHub Actions: `carlosprados/vanjs-jsf`, workflow `release.yml`).
 
 `./publish.sh <otp>` remains as a manual fallback: it rebuilds `dist/` and publishes with your npm session and OTP.
 

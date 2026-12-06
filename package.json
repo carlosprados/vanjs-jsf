@@ -8,7 +8,7 @@
     "form",
     "ui-library"
   ],
-  "version": "0.8.0",
+  "version": "0.9.0",
   "author": {
     "name": "Carlos Prados",
     "email": "carlos.prados@gmail.com"
@@ -25,6 +25,23 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./code": {
+      "types": "./dist/code.d.ts",
+      "import": "./dist/code.js"
+    },
+    "./pikaday": {
+      "types": "./dist/pikaday.d.ts",
+      "import": "./dist/pikaday.js"
+    },
+    "./jsf-defaults.css": "./dist/jsf-defaults.css",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
   "type": "module",
   "files": [
     "dist",
@@ -37,25 +54,68 @@
     "lint:fix": "eslint lib/ --fix",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:pack": "scripts/pack-smoke.sh"
+    "test:pack": "scripts/pack-smoke.sh",
+    "prepack": "npm run build"
   },
   "dependencies": {
+    "@remoteoss/json-schema-form": "^1.2.21",
+    "vanjs-core": "^1.6.2"
+  },
+  "peerDependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lint": "^6.9.8",
-    "@remoteoss/json-schema-form": "^1.2.21",
+    "@codemirror/state": "^6.0.0",
     "codemirror": "^6.0.2",
     "eslint-linter-browserify": "^10.16.0",
     "globals": "^17.15.0",
     "pikaday": "^1.8.2",
-    "thememirror": "^2.0.1",
-    "vanjs-core": "^1.6.2"
+    "thememirror": "^2.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@codemirror/lang-javascript": {
+      "optional": true
+    },
+    "@codemirror/lang-json": {
+      "optional": true
+    },
+    "@codemirror/lint": {
+      "optional": true
+    },
+    "codemirror": {
+      "optional": true
+    },
+    "eslint-linter-browserify": {
+      "optional": true
+    },
+    "globals": {
+      "optional": true
+    },
+    "pikaday": {
+      "optional": true
+    },
+    "thememirror": {
+      "optional": true
+    },
+    "@codemirror/state": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.0.0",
     "@eslint/js": "^10.0.1",
     "@types/pikaday": "^1.7.10",
+    "axe-core": "^4.14.1",
+    "codemirror": "^6.0.2",
     "eslint": "^10.16.0",
+    "eslint-linter-browserify": "^10.16.0",
+    "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
+    "pikaday": "^1.8.2",
+    "thememirror": "^2.0.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "vite": "^8.4.1",
