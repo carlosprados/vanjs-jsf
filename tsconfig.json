@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ESNext",               // Compila para navegadores modernos
     "module": "ESNext",               // Usa módulos ES
-    "moduleResolution": "node",       // Resolución de módulos al estilo Node.js
+    "moduleResolution": "bundler",    // Resolución para bundlers (TS 7 retiró "node")
     "declaration": true,              // Genera definiciones de tipos
     "emitDeclarationOnly": false,     // Emite tanto JS como .d.ts
     "outDir": "./dist",               // Carpeta de salida
