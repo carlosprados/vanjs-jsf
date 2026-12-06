@@ -8,7 +8,7 @@
     "form",
     "ui-library"
   ],
-  "version": "0.5.2",
+  "version": "0.6.0",
   "author": {
     "name": "Carlos Prados",
     "email": "carlos.prados@gmail.com"
@@ -26,7 +26,9 @@
     "build": "tsc -p tsconfig.build.json && cp lib/jsf-defaults.css dist/jsf-defaults.css",
     "dev": "vite",
     "lint": "eslint lib/",
-    "lint:fix": "eslint lib/ --fix"
+    "lint:fix": "eslint lib/ --fix",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
@@ -44,8 +46,10 @@
     "@eslint/js": "^10.0.1",
     "@types/pikaday": "^1.7.10",
     "eslint": "^10.16.0",
+    "happy-dom": "^21.0.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }

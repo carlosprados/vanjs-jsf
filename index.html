@@ -4,14 +4,17 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>JSF-VanJS</title>
+        <style>
+            body { font-family: system-ui, sans-serif; max-width: 1100px; margin: 0 auto; padding: 16px; }
+            .demo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+            .demo-grid pre { background: #f6f6f6; padding: 8px; position: sticky; top: 8px; max-height: 80vh; overflow: auto; }
+            form > div { margin-bottom: 14px; }
+            form label:not(.jsf-checkbox-label) { display: block; font-weight: 600; margin-bottom: 2px; }
+            form input:not([type=checkbox]):not([type=radio]):not([type=range]), form select, form textarea { width: 100%; box-sizing: border-box; }
+            form p { color: #c0392b; margin: 2px 0 0; font-size: 0.9em; min-height: 0; }
+        </style>
     </head>
     <body>
-        <div id="app"></div>
         <script type="module" src="/lib/main.ts"></script>
     </body>
 </html>
-<style>
-    .container {
-        padding-top: 10px;
-    }
-</style>

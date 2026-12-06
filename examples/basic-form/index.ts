@@ -1,4 +1,4 @@
-import { jsform } from "../../src/index";
+import { jsform } from "../../lib/index";
 import van from "vanjs-core";
 
 const { div, p, h1, button } = van.tags;
