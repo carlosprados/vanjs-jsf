@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
     "target": "ESNext",               // Compila para navegadores modernos
-    "module": "ESNext",               // Usa módulos ES
-    "moduleResolution": "bundler",    // Resolución para bundlers (TS 7 retiró "node")
+    "module": "NodeNext",              // ESM de Node: exige la extensión .js en los imports relativos
+    "moduleResolution": "NodeNext",   // Así el dist funciona en Node, no solo detrás de un bundler
     "declaration": true,              // Genera definiciones de tipos
     "emitDeclarationOnly": false,     // Emite tanto JS como .d.ts
     "outDir": "./dist",               // Carpeta de salida

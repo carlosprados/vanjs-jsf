@@ -1,7 +1,7 @@
 import van, { ChildDom } from "vanjs-core";
-import type { JsfField, Widget, WidgetContext } from "../types";
-import { resolve } from "../theme";
-import { schemaOf } from "../util";
+import type { JsfField, Widget, WidgetContext } from "../types.js";
+import { resolve } from "../theme.js";
+import { schemaOf } from "../util.js";
 
 const { button, div, fieldset, input, span } = van.tags;
 

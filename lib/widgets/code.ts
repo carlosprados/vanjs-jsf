@@ -1,5 +1,5 @@
 import van from "vanjs-core";
-import type { Widget, WidgetContext } from "../types";
+import type { Widget, WidgetContext } from "../types.js";
 
 const { div } = van.tags;
 

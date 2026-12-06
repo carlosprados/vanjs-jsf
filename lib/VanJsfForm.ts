@@ -1,13 +1,20 @@
 import van, { ChildDom, State } from "vanjs-core";
-import { createHeadlessForm, HeadlessFormOutput, JSONSchemaObjectType } from "@remoteoss/json-schema-form";
+import * as jsfModule from "@remoteoss/json-schema-form";
+import type { HeadlessFormOutput, JSONSchemaObjectType } from "@remoteoss/json-schema-form";
 
-import { VanJsfField, FieldHost } from "./VanJsfField";
-import type { JsfField, JsfFormElement, JsfFormHandle, JsfWidgets, Widget } from "./types";
-import { JsfTheme, JsfLayout, JsfTexts, defaultTexts } from "./theme";
-import { builtinWidgets } from "./widgets";
-import { arrayBounds, blankGroupItem, blankItem, itemTypeOf } from "./widgets/array";
-import { clone, getIn, setIn } from "./values";
-import { normalizeSchema } from "./schema";
+// json-schema-form declares no `exports`: bundlers take its ESM build (named exports), Node takes
+// its CommonJS build, whose names Node cannot detect, so they only arrive under `default`. The
+// lookup goes through a function so bundlers see no static `.default` access to warn about.
+const interop = <T>(mod: T): T => (mod as { default?: T }).default ?? mod;
+const { createHeadlessForm } = interop(jsfModule);
+
+import { VanJsfField, FieldHost } from "./VanJsfField.js";
+import type { JsfField, JsfFormElement, JsfFormHandle, JsfWidgets, Widget } from "./types.js";
+import { JsfTheme, JsfLayout, JsfTexts, defaultTexts } from "./theme.js";
+import { builtinWidgets } from "./widgets/index.js";
+import { arrayBounds, blankGroupItem, blankItem, itemTypeOf } from "./widgets/array.js";
+import { clone, getIn, setIn } from "./values.js";
+import { normalizeSchema } from "./schema.js";
 
 const { form } = van.tags;
 

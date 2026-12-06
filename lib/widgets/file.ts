@@ -1,6 +1,6 @@
 import van from "vanjs-core";
-import type { Widget } from "../types";
-import { template } from "../util";
+import type { Widget } from "../types.js";
+import { template } from "../util.js";
 
 const { button, div, input, p, small, strong } = van.tags;
 

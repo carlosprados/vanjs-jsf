@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import van from "vanjs-core";
-import { jsform, type JsfConfig } from "./index";
+import { jsform, type JsfConfig } from "./index.js";
 import "./jsf-defaults.css";
 import "pikaday/css/pikaday.css";
 

@@ -1,5 +1,5 @@
 import type { ChildDom, State } from "vanjs-core";
-import type { JsfTheme, JsfTexts } from "./theme";
+import type { JsfTheme, JsfTexts } from "./theme.js";
 
 export interface Option {
   label: string;
