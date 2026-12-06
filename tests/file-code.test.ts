@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { EditorView } from "codemirror";
 import type { JsfConfig } from "../lib/index";
-import { choose, mount, settle } from "./helpers";
+import { codeWidget } from "../lib/code";
+import { dateWidget as pikadayDateWidget } from "../lib/pikaday";
+import { choose, field, mount, settle, type } from "./helpers";
 
 const fileSchema = (presentation: Record<string, unknown> = {}) => ({
   type: "object",
@@ -64,7 +66,7 @@ describe("file widget", () => {
   });
 });
 
-describe("code widget", () => {
+describe("code widget (vanjs-jsf/code)", () => {
   const codeSchema = (presentation: Record<string, unknown>, required = false) => ({
     type: "object",
     properties: { c: { type: "string", title: "C", "x-jsf-presentation": { inputType: "code", ...presentation } } },
@@ -83,6 +85,7 @@ describe("code widget", () => {
   it("keeps the form invalid while the JSON does not parse, and empty is absent", async () => {
     const { el, config, isValid } = mount(codeSchema({ codemirrorType: "json" }), {
       config: { initialValues: { c: '{"a": 1}' } },
+      widgets: { code: codeWidget },
     });
     const view = await editorOf(el);
     expect(view.state.doc.toString()).toBe('{"a": 1}');
@@ -97,7 +100,9 @@ describe("code widget", () => {
   }, 10_000);
 
   it("reports a JavaScript lint error and accepts the injected globals", async () => {
-    const { el, isValid } = mount(codeSchema({ codemirrorType: "javascript", globals: { ctx: "readonly" } }));
+    const { el, isValid } = mount(codeSchema({ codemirrorType: "javascript", globals: { ctx: "readonly" } }), {
+      widgets: { code: codeWidget },
+    });
     const view = await editorOf(el);
     edit(view, "ctx.log(1);\n");
     await lintDelay();
@@ -109,8 +114,72 @@ describe("code widget", () => {
   }, 10_000);
 
   it("is not editable when read-only", async () => {
-    const { el } = mount(codeSchema({ readOnly: true }));
+    const { el } = mount(codeSchema({ readOnly: true }), { widgets: { code: codeWidget } });
     const view = await editorOf(el);
     expect(view.state.facet(EditorView.editable)).toBe(false);
+  });
+
+  it("switches to the dark theme when the page does", async () => {
+    const { el } = mount(codeSchema({}), { widgets: { code: codeWidget } });
+    const view = await editorOf(el);
+    expect(view.state.facet(EditorView.darkTheme)).toBe(false);
+    // happy-dom does not inherit color-scheme: set it on the editor's own container.
+    (el.querySelector(".jsf-code") as HTMLElement).style.setProperty("color-scheme", "dark");
+    document.documentElement.dataset.theme = "dark";
+    await until(() => view.state.facet(EditorView.darkTheme));
+    expect(view.state.facet(EditorView.darkTheme)).toBe(true);
+    delete document.documentElement.dataset.theme;
+  });
+});
+
+describe("built-in code widget", () => {
+  const schema = (codemirrorType: string) => ({
+    type: "object",
+    properties: { c: { type: "string", title: "C", "x-jsf-presentation": { inputType: "code", codemirrorType } } },
+  });
+
+  it("is a monospace textarea that still rejects invalid JSON", async () => {
+    const { el, config, isValid } = mount(schema("json"));
+    const area = field(el, "c");
+    expect(area.tagName).toBe("TEXTAREA");
+    expect(area.className).toContain("jsf-code-textarea");
+    type(area, "{bad");
+    await settle();
+    expect(isValid.val).toBe(false);
+    expect(el.textContent).toContain("Invalid JSON");
+    type(area, '{"ok": true}');
+    expect(isValid.val).toBe(true);
+    type(area, "");
+    expect(config.formValues).toEqual({});
+  });
+
+  it("accepts anything for JavaScript", () => {
+    const { el, isValid } = mount(schema("javascript"));
+    type(field(el, "c"), "if (");
+    expect(isValid.val).toBe(true);
+  });
+});
+
+describe("date widget from vanjs-jsf/pikaday", () => {
+  it("uses Pikaday only where the field asks for it", async () => {
+    const { el } = mount({
+      type: "object",
+      properties: {
+        native: { type: "string", format: "date", title: "Native" },
+        picked: { type: "string", title: "Picked", "x-jsf-presentation": { inputType: "date", picker: "pikaday" } },
+      },
+    }, { widgets: { date: pikadayDateWidget } });
+    expect(field(el, "native").type).toBe("date");
+    expect(field(el, "picked").type).toBe("text");
+    await until(() => el.querySelector(".pika-single") !== null);
+    expect(el.querySelector(".pika-single")).not.toBeNull();
+  });
+
+  it("a pikaday field without the widget falls back to the native input", () => {
+    const { el } = mount({
+      type: "object",
+      properties: { picked: { type: "string", title: "Picked", "x-jsf-presentation": { inputType: "date", picker: "pikaday" } } },
+    });
+    expect(field(el, "picked").type).toBe("date");
   });
 });
